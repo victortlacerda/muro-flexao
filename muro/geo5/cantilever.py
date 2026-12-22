@@ -87,11 +87,34 @@ def _mostrado(campo):
         return None
 
 
+def _aviso(pid):
+    """Janela de mensagem (TMsgBox) aberta no processo do GEO5, ou None."""
+    import win32gui
+    import win32process
+    achadas = []
+
+    def ver(h, _):
+        if win32gui.IsWindowVisible(h) and win32gui.GetClassName(h) == "TMsgBox" and win32process.GetWindowThreadProcessId(h)[1] == pid:
+            achadas.append(h)
+    win32gui.EnumWindows(ver, None)
+    return achadas[0] if achadas else None
+
+
 def digitar(campo, v, casas=2):
-    for _ in range(3):
+    from pywinauto.controls.hwndwrapper import HwndWrapper
+    x = None
+    for k in range(3):
         campo.click()
-        campo.type_keys("^a{BACKSPACE}" + f"{v:.{casas}f}".replace(".", ",") + "{TAB}", set_foreground=True)
+        time.sleep(0.15)
+        campo.type_keys("{HOME}+{END}{DEL}^a{BACKSPACE}" + f"{v:.{casas}f}".replace(".", ",") + "{TAB}", set_foreground=True)
         time.sleep(0.4)
+        m = _aviso(campo.process_id())
+        if m:
+            if k == 2:                                       # recusado três vezes: quem chamou mostra a mensagem
+                return
+            [b for b in HwndWrapper(m).descendants() if b.window_text().replace("&", "") == "OK"][0].click()
+            time.sleep(0.5)
+            continue
         x = _mostrado(campo)
         if x is None or abs(x - round(v, casas)) < 0.6 * 10 ** -casas:
             return
