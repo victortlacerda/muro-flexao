@@ -1,8 +1,10 @@
 """Memória de cálculo em HTML (formatação ABNT: preto no branco; croquis coloridos)."""
 from __future__ import annotations
 
+import base64
 import math
 from html import escape
+from pathlib import Path
 
 from . import croqui, formas
 from .caso import CAMPOS, FRENTE, SEM_AGUA
@@ -139,11 +141,15 @@ def html(c, r, geo5=None):
         d.p("Não executada nesta memória, que contém só o cálculo manual.")
     else:
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
-            "A comparação é com a situação de sobrecarga em todo o terreno.")
+            "A comparação é com a situação de sobrecarga em todo o terreno. O GEO5 desconta do empuxo a resistência do solo da frente; o cálculo manual "
+            "a soma ao lado resistente. No dimensionamento, o GEO5 não majora o momento da parede e usa 1,4 na ponta e no talão, e a tabela segue isso.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),
               [(x["nome"], br(x["manual"]), br(x["geo5"]), br((x["manual"] / x["geo5"] - 1) * 100, 1) + "%" if x["geo5"] else "–") for x in geo5["comparacao"]])
         d.tab("Forças lidas no relatório do GEO5", ("Ação", "Horizontal (kN/m)", "z (m)", "Vertical (kN/m)", "x (m)"),
               [(f["nome"], br(f["Fx"]), br(f["z"]), br(f["Fz"]), br(f["x"])) for f in geo5["forcas"]])
+        for arq in [Path(geo5["pasta"]) / geo5["fotos"]["verificacao"]] if geo5["fotos"].get("verificacao") else []:
+            img = base64.b64encode(arq.read_bytes()).decode()
+            d.fig("Tela Verification do Cantilever Wall com o caso calculado", f'<img style="max-width:100%" alt="Tela do GEO5" src="data:image/png;base64,{img}">')
     d.h("9 Referências")
     for s in ("ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6118: projeto de estruturas de concreto. Rio de Janeiro, 2023.",
               "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 11682: estabilidade de encostas. Rio de Janeiro, 2009.",

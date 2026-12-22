@@ -57,7 +57,7 @@ def visiveis(janela, classe):
 def sub(g, inicio):
     """O quadro aberto na parte de baixo (TSubForm...), pela legenda."""
     for c in g.main.descendants():
-        if c.is_visible() and c.class_name().lower().startswith("tsubform") and c.window_text() == inicio:
+        if c.is_visible() and c.class_name().lower().startswith("tsubform") and c.window_text().strip() == inicio:
             return c
     raise ErroGeo5(f"O quadro {inicio} não abriu")
 
@@ -140,18 +140,23 @@ def material(g, c, foto=lambda n: None):
     q = abrir(g, "material")
     digitar(visiveis(q, "TEnvTextInputControl")[0], c["gamma_conc"])
     botoes = lambda: sorted([b for b in visiveis(sub(g, "Material"), "TEnvButton") if b.window_text().replace("&", "") == "User def."], key=lambda b: b.rectangle().left)
-    fck = c["fck"]
-    ecs = min(0.8 + 0.2 * fck / 80, 1.0) * 5600 * fck ** 0.5            # NBR 6118, 8.2.8 (αE = 1); não entra na resistência
-    for i, nome, vals in ((0, f"C{fck:g}", (fck, 0.3 * fck ** (2 / 3), ecs)), (1, f"CA-{c['fyk'] / 10:g}", (c["fyk"],))):
+    for i, nome, v in ((0, f"C{c['fck']:g}", c["fck"]), (1, f"CA-{c['fyk'] / 10:g}", c["fyk"])):
         botoes()[i].click()
         d = _dialogo(g, "TFmDlgMaterialNum")
-        cs = visiveis(d, "TEnvTextInputControl")
-        cs[0].click()
-        cs[0].type_keys("^a{BACKSPACE}" + nome.replace(".", ",") + "{TAB}", set_foreground=True)
-        for campo, v in zip(cs[1:], vals):
-            digitar(campo, v)
+        rec = [x for x in visiveis(d, "TEnvCheckBox") if "Recalculate" in x.window_text()]
+        if rec:                                                          # fct,m e Ecm acompanham o fck
+            rec[0].click()
+            time.sleep(0.3)
+        n = visiveis(d, "TEnvTextInputControl")[0]
+        n.click()
+        n.type_keys("^a{BACKSPACE}" + nome.replace(".", ",") + "{TAB}", set_foreground=True)
+        time.sleep(0.5)
+        cel = visiveis(d, "TEnvCellTextInputControl") or visiveis(d, "TEnvTextInputControl")[1:]
+        cel[0].type_keys("^a{BACKSPACE}" + f"{v:.2f}".replace(".", ",") + "{ENTER}", set_foreground=True)
+        time.sleep(0.5)
         foto(f"material_{i}")
-        _ok(g, d)
+        if d.is_visible():
+            _ok(g, d)
 
 
 def terreno(g, c):
@@ -276,6 +281,7 @@ def rodar(c, r, pasta, log=print):
             lista(visiveis(q, "TEnvDropDown")[0], 0)
             digitar(visiveis(sub(g, "Bearing cap."), "TEnvTextInputControl")[0], round(R, 2))
             conferir_erro(g)
+            abrir(g, "dimensioning")
             abrir(g, "verification")
             foto("verificacao")
             arq = g.exportar_relatorio(pasta / "cantilever_wall_relatorio.txt")
@@ -290,7 +296,7 @@ def rodar(c, r, pasta, log=print):
             g.fechar()
     x = ler(G.ler_relatorio(arq))
     conferir_entrada(c, x)
-    x.update(fotos=fotos, R=R, comparacao=comparar(r, x))
+    x.update(fotos=fotos, pasta=str(pasta), R=R, comparacao=comparar(r, x, R))
     return x
 
 
@@ -323,16 +329,35 @@ def ler(txt):
         if len(k) >= 6 and re.fullmatch(r"\s*-?[\d,.]+\s*", k[1]):
             forcas.append({"nome": k[0].strip(), "Fx": _n(k[1]), "z": _n(k[2]), "Fz": _n(k[3]), "x": _n(k[4])})
     sf = [_n(x) for x in re.findall(r"Safety factor = ([\d.,]+)", vb)]
+    m = re.search(r"\n1\t(-?[\d.,]+)\t(-?[\d.,]+)\t(-?[\d.,]+)\t(-?[\d.,]+)\t(-?[\d.,]+)", bb)
     x = {"pontos": pts, "solos": solos, "forcas": forcas, "Mres": _valor("Mres", vb), "Movr": _valor("Movr", vb), "Hres": _valor("Hres", vb),
-         "Hact": _valor("Hact", vb), "FS_tomb": sf[0] if sf else None, "FS_desl": sf[1] if len(sf) > 1 else None, "FS_base": _valor("Safety factor", bb)}
-    falta = [k for k in ("Mres", "Movr", "Hres", "Hact", "FS_tomb", "FS_desl", "FS_base") if x[k] is None]
+         "Hact": _valor("Hact", vb), "FS_tomb": sf[0] if sf else None, "FS_desl": sf[1] if len(sf) > 1 else None, "FS_base": _valor("Safety factor", bb),
+         "N": _n(m.group(2)) if m else None, "e": _n(m.group(4)) if m else None, "sigma": _n(m.group(5)) if m else None,
+         "H": sum(k["Fx"] for k in forcas if k["Fx"] > 0), "concreto": {}}
+    for k in ("fck", "fyk"):
+        m = re.search(rf"\t{k}\t=\t([\d.,]+)", txt)
+        x[k] = _n(m.group(1)) if m else None
+    if d > 0:
+        db = txt[d:]
+        for k, tit in (("parede", "Wall stem check - back reinf."), ("ponta", "Wall jump check"), ("talao", "Wall heel check")):
+            i = db.find(tit)
+            fim = db.find("Cross-section is", i)
+            if i >= 0 and fim > 0:
+                bl = db[i:fim]
+                m = re.search(r"Ultimate moment.*?>\s*([\d.,]+)|Ultimate moment.*?<\s*([\d.,]+)", bl)
+                x["concreto"][k] = {"M": _n(m.group(1) or m.group(2)) if m else None,
+                                    "As": (lambda q: _n(q.group(1)) / 100 if q else None)(re.search(r"Required reinforcement area\s*=\s*([\d.,]+)", bl))}
+    falta = [k for k in ("Mres", "Movr", "FS_tomb", "FS_desl", "FS_base", "N", "e", "sigma", "fck", "fyk") if x[k] is None]
     if falta or not pts or not solos:
         raise ErroGeo5(f"Não achei no relatório do GEO5: {', '.join(falta) or 'seção ou solos'}")
     return x
 
 
 def conferir_entrada(c, x):
-    """O relatório tem de ser deste caso: mesmos solos e mesma largura e altura de muro."""
+    """O relatório tem de ser deste caso: mesmos solos, mesmos materiais e mesma largura e altura de muro."""
+    for k in ("fck", "fyk"):
+        if abs(x[k] - c[k]) > 0.01:
+            raise ErroGeo5(f"O Cantilever Wall ficou com {k} = {x[k]} MPa, e não {c[k]}")
     if sorted(set(x["solos"])) != sorted(m["nome"] for m in c["camadas"]):
         raise ErroGeo5(f"O Cantilever Wall recebeu outros solos: {x['solos']}")
     for i, alvo in ((0, c["geo"]["B"]), (1, c["geo"]["zd"])):
@@ -341,11 +366,18 @@ def conferir_entrada(c, x):
             raise ErroGeo5(f"O Cantilever Wall ficou com outra seção: {x['pontos']}")
 
 
-def comparar(r, x):
+def comparar(r, x, R):
     """Grandezas lado a lado. A sobrecarga do GEO5 é a de todo o terreno, então vale a última situação do manual."""
     m = r["combinacoes"][-1]
-    pares = (("Momento resistente (kN·m/m)", m["M_res"], "Mres"), ("Momento de tombamento (kN·m/m)", m["M_tomb"], "Movr"),
-             ("Força resistente (kN/m)", m["H_res"], "Hres"), ("Força atuante (kN/m)", m["T"], "Hact"),
-             ("FS ao tombamento", m["FS"]["tombamento"], "FS_tomb"), ("FS ao deslizamento", m["FS"]["deslizamento"], "FS_desl"),
-             ("FS da base", m["FS"]["base"], "FS_base"))
-    return [{"nome": n, "manual": a, "geo5": x[k]} for n, a, k in pares]
+    emp = m["Hs"]
+    pares = [("Empuxo horizontal, sem o solo da frente (kN/m)", emp, x["H"]), ("Força normal na base (kN/m)", m["N"], x["N"]),
+             ("Momento resistente (kN·m/m)", m["M_res"], x["Mres"]), ("Momento de tombamento (kN·m/m)", m["M_tomb"], x["Movr"]),
+             ("FS ao tombamento", m["FS"]["tombamento"], x["FS_tomb"]), ("FS ao deslizamento", m["FS"]["deslizamento"], x["FS_desl"]),
+             ("Excentricidade e/B", abs(m["e"]) / m["L"], abs(x["e"])), ("Tensão na base σ (kPa)", m["sigma"], x["sigma"]),
+             ("FS da base, com o mesmo R", R / m["sigma"], x["FS_base"])]
+    # o GEO5 mostra o momento da parede sem majorar e os da ponta e do talão já com 1,4
+    for k, rot, div in (("parede", "Momento característico na parede (kN·m/m)", True), ("ponta", "Momento de cálculo na ponta (kN·m/m)", False),
+                        ("talao", "Momento de cálculo no talão (kN·m/m)", False)):
+        if k in r["concreto"] and x["concreto"].get(k, {}).get("M") is not None:
+            pares.append((rot, r["concreto"][k]["Mk"] * (1.0 if div else 1.4), x["concreto"][k]["M"]))
+    return [{"nome": n, "manual": abs(a), "geo5": b} for n, a, b in pares]

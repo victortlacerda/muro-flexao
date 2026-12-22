@@ -81,13 +81,10 @@ def dimensionar(c, md, comb, Eav):
     if c["forma"] in (5, 6) and g["v3"] > 0:
         p = md["parede"].peso(c["terreno_h"], g["h1"]) + c["q"] + gc * g["h2"]
         out["console"] = dict(secao(c, g["h2"], p * g["v3"] ** 2 / 2, p * g["v3"]), face_tracionada="superior", nome="Console")
-    # ponta: terra e água da frente; talão: terra até o terreno, sobrecarga e a parcela vertical do empuxo no fim do talão
-    z0, fr = md["zt"] - c["hf"], c["camadas"][c["ff_solo"]]
+    # ponta: só o peso próprio e a água (a terra da frente pode ser retirada, e o GEO5 também a despreza); talão: terra até o terreno, sobrecarga e a parcela vertical do empuxo no fim do talão
     v1, v2 = md["pe"][0], md["B"] - md["pe"][1]
     za = md["zt"] - g["xx"]                                  # topo da sapata na ponta
-    sub = max(za - max(c["zwf"], z0), 0.0)
-    alt = max(za - z0, 0.0)
-    q_ponta = fr["gamma"] * (alt - sub) + fr["gamma_sat"] * sub + gw * max(min(za, z0) - c["zwf"], 0.0) + gc * (md["h_ponta"] + g["xx"]) / 2
+    q_ponta = gw * max(za - c["zwf"], 0.0) + gc * (md["h_ponta"] + g["xx"]) / 2
     zb = md["tras"][-2][1]
     esp = md["zd"] - zb if c["forma"] == 16 else g["xx"]
     for lado, L, alt_s in (("ponta", v1, md["h_ponta"]), ("talao", v2, md["h_talao"] if c["forma"] != 16 else g["xx"] + g["z1"])):
