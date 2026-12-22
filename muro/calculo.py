@@ -1,34 +1,71 @@
-"""Estabilidade externa do muro de flexão, por metro de comprimento.
+"""Estabilidade externa do muro de flexão, por metro, para qualquer forma de muro e de terreno.
 
-Modelo: a terra sobre o talão trabalha com o muro; o empuxo ativo (Rankine, terreno horizontal) age no plano
-vertical virtual que passa pelo fim do talão. Pesos totais (γsat abaixo do NA), e a água entra à parte: empuxo
-atrás e na frente e subpressão linear sob a sapata.
+* A terra entre o tardoz e o plano vertical que passa pelo fim do talão trabalha com o muro.
+* O empuxo ativo age nesse plano, por Rankine com terreno inclinado de β. Em terreno quebrado, β é a maior inclinação
+  média entre o plano e os pontos do terreno que ficam de 1 a 2 vezes a altura do plano para trás (descida: β = 0).
+* Pesos totais (γsat abaixo do NA); a água entra à parte, com empuxos e subpressão linear.
+* Base com dente ou inclinada: a base de cálculo é a reta da ponta até o fundo no fim do talão.
 """
 from __future__ import annotations
 
 import math
 
-from .caso import SEM_AGUA
+from . import formas as F
+from .caso import SEM_AGUA, ErroCaso
 
 EPS = 1e-9
 
 
-class Perfil:
-    """Perfil vertical; z a partir da superfície deste lado."""
+def area(p):
+    """Área e centroide (x, z) de um polígono."""
+    A = X = Z = 0.0
+    for (x0, z0), (x1, z1) in zip(p, p[1:] + p[:1]):
+        w = x0 * z1 - x1 * z0
+        A += w
+        X += (x0 + x1) * w
+        Z += (z0 + z1) * w
+    return (abs(A) / 2, X / (3 * A), Z / (3 * A)) if abs(A) > 1e-12 else (0.0, 0.0, 0.0)
 
-    def __init__(self, camadas, q, zw, gw):
-        self.q, self.zw, self.gw, self.cams, z = q, zw, gw, [], 0.0
+
+def faixa(p, za, zb):
+    """Parte do polígono entre as profundidades za e zb."""
+    for z0, sinal in ((za, 1), (zb, -1)):
+        out = []
+        for a, b in zip(p, p[1:] + p[:1]):
+            da, db = sinal * (a[1] - z0), sinal * (b[1] - z0)
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                out.append((a[0] + (b[0] - a[0]) * da / (da - db), z0))
+        p = out
+        if len(p) < 3:
+            return []
+    return p
+
+
+class Perfil:
+    """Coluna de solo abaixo da superfície z0 (cota absoluta), com terreno inclinado de beta."""
+
+    def __init__(self, camadas, q, z0, zw, gw, beta=0.0):
+        self.q, self.z0, self.zw, self.gw, self.beta = q, z0, zw, gw, beta
+        self.cams, z, cb = [], 0.0, math.cos(beta)
         for i, cm in enumerate(camadas):
             b = z + cm["espessura"] if i < len(camadas) - 1 else 1e9
-            s = math.sin(math.radians(cm["phi"]))
-            self.cams.append(dict(cm, z0=z, z1=b, Ka=(1 - s) / (1 + s), Kp=(1 + s) / (1 - s), K0=1 - s))
+            f = math.radians(cm["phi"])
+            r = cb * cb - math.cos(f) ** 2
+            if r < -1e-12:
+                Ka = None                                    # talude mais íngreme que φ
+            else:
+                r = math.sqrt(max(r, 0.0))
+                Ka = cb * (cb - r) / (cb + r)
+            self.cams.append(dict(cm, z0=-1e9 if i == 0 else z, z1=b, Ka=Ka, Kp=math.tan(math.pi / 4 + f / 2) ** 2,
+                                  K0=(1 - math.sin(f)) * (1 + math.sin(beta))))
             z = b
 
     def camada(self, z):
         return next((c for c in self.cams if z < c["z1"] - 1e-12), self.cams[-1])
 
     def peso(self, za, zb):
-        """Peso total por m² de coluna de solo entre za e zb."""
         s = 0.0
         for c in self.cams:
             a, b = max(za, c["z0"]), min(zb, c["z1"])
@@ -38,22 +75,25 @@ class Perfil:
         return s
 
     def u(self, z):
-        return self.gw * max(z - self.zw, 0.0)
+        return self.gw * max(z - max(self.zw, self.z0), 0.0)
 
     def sv(self, z):
-        return self.q + self.peso(0, z) - self.u(z)
+        return self.q + self.peso(self.z0, z) - self.u(z)
 
     def bruto(self, tipo, z, cam):
         v = self.sv(z)
         if tipo == "ativo":
+            if cam["Ka"] is None:
+                raise ErroCaso(f"O terreno (β = {math.degrees(self.beta):.1f}°) é mais íngreme que φ da camada {cam['nome']}")
             return cam["Ka"] * v - 2 * cam["c"] * math.sqrt(cam["Ka"])
         if tipo == "passivo":
             return cam["Kp"] * v + 2 * cam["c"] * math.sqrt(cam["Kp"])
         return cam["K0"] * v
 
     def trechos(self, tipo, z1):
-        """Trechos lineares (za, σa, zb, σb), sem tração."""
-        zs = sorted({0.0, z1} | {c["z1"] for c in self.cams if c["z1"] < z1} | ({self.zw} if 0 < self.zw < z1 else set()))
+        """Trechos lineares (za, σa, zb, σb) da superfície até z1, sem tração."""
+        a0 = self.z0
+        zs = sorted({a0, z1} | {c["z1"] for c in self.cams if a0 < c["z1"] < z1} | ({self.zw} if a0 < self.zw < z1 else set()))
         out = []
         for a, b in zip(zs, zs[1:]):
             cam = self.camada((a + b) / 2)
@@ -66,143 +106,185 @@ class Perfil:
         return out
 
     def trechos_agua(self, z1):
-        return [(self.zw, 0.0, z1, self.u(z1))] if self.zw < z1 else []
+        a = max(self.zw, self.z0)
+        return [(a, 0.0, z1, self.u(z1))] if a < z1 else []
 
 
-def resultante(trechos, z1):
-    """Força e momento em torno da profundidade z1."""
-    F = M = 0.0
+def resultante(trechos, zp):
+    """Força e momento em torno da profundidade zp (positivo se a força fica acima dela)."""
+    f_ = m_ = 0.0
     for a, sa, b, sb in trechos:
         f = (sa + sb) / 2 * (b - a)
         if f > 0:
-            F += f
-            M += f * (z1 - (a + (b - a) * (sa + 2 * sb) / (3 * (sa + sb))))
-    return {"F": F, "M": M, "y": M / F if F > EPS else 0.0}
+            f_ += f
+            m_ += f * (zp - (a + (b - a) * (sa + 2 * sb) / (3 * (sa + sb))))
+    return {"F": f_, "M": m_, "y": m_ / f_ if f_ > EPS else 0.0}
 
 
-def perfis(c):
-    tras = Perfil(c["camadas"], c["q"], c["zw"], c["gamma_w"])
-    z0 = c["H"] - c["hf"]                       # superfície do solo da frente
-    cams, z = [], 0.0
-    for i, cm in enumerate(c["camadas"]):
-        b = z + cm["espessura"] if i < len(c["camadas"]) - 1 else 1e9
-        if b > z0 + EPS:
-            cams.append(dict(cm, espessura=b - max(z, z0)))
-        z = b
-    zwf = SEM_AGUA if c["zwf"] >= SEM_AGUA else c["zwf"] - z0      # negativo: lâmina d'água acima do solo
-    return tras, Perfil(cams, 0.0, max(zwf, 0.0), c["gamma_w"]), z0
+def _x(linha, z):
+    for (x0, z0), (x1, z1) in zip(linha, linha[1:]):
+        if z0 <= z <= z1 and z1 > z0:
+            return x0 + (x1 - x0) * (z - z0) / (z1 - z0)
+    return linha[-1][0]
+
+
+def beta_eq(cota, x, H):
+    """β equivalente visto do ponto x: maior secante até os pontos entre H e 2H para trás; descida conta como 0."""
+    z = cota(x)
+    return max(0.0, max(math.atan2(z - cota(x + H * (1 + i / 50)), H * (1 + i / 50)) for i in range(51)))
+
+
+def modelo(c):
+    """Geometria do problema: contorno, terreno absoluto, terra sobre o talão, perfis atrás e na parede."""
+    g, ht = c["geo"], c["terreno_h"]
+    pts, m = F.terreno(c["terreno_tipo"], c["terreno"])
+    xs = _x(g["tras"], ht)
+    B = g["B"]
+    cota = lambda x: ht + F.cota(pts, m, max(x - xs, 0.0))
+    zs = cota(B)
+    topo_talao = g["tras"][-2][1]
+    if max([zs] + [ht + z for x, z in pts if xs + x < B]) >= min(topo_talao, g["hs"]):
+        raise ErroCaso("O terreno desce abaixo da sapata antes do fim do talão")
+    ter = [(xs + x, ht + z) for x, z in pts if xs + x < B - EPS] + [(B, zs)]
+    abaixo = [p for p in g["tras"][:-1] if p[1] > ht + EPS]
+    if g["tras"][-2][0] < B - EPS:
+        abaixo.append((B, topo_talao))
+    solo = ter + abaixo[::-1]
+    beta = beta_eq(cota, B, g["zd"] - zs)
+    return dict(g, xs=xs, zs=zs, cota=cota, ter=ter, solo=solo, beta=beta, pts_terreno=pts, m_terreno=m,
+                plano=Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta),
+                parede=Perfil(c["camadas"], c["q"], ht, c["zw"], c["gamma_w"], beta_eq(cota, xs, g["hs"] - ht)))
 
 
 def _sapata(N, e, B):
-    """Tensões (total) na ponta e no talão; fora do núcleo central, diagrama triangular sem tração."""
+    """Tensões na ponta e no talão; fora do núcleo central, diagrama triangular sem tração."""
     if abs(e) <= B / 6 + EPS:
         return {"s_ponta": N / B * (1 + 6 * e / B), "s_talao": N / B * (1 - 6 * e / B), "contato": B, "nucleo": True}
     a = 3 * (B / 2 - abs(e))
-    s = 2 * N / a if a > 0 else math.inf
-    return {"s_ponta": s if e > 0 else 0.0, "s_talao": 0.0 if e > 0 else s, "contato": max(a, 0.0), "nucleo": False}
+    if a <= 0:
+        return None
+    s = 2 * N / a
+    return {"s_ponta": s if e > 0 else 0.0, "s_talao": 0.0 if e > 0 else s, "contato": a, "nucleo": False}
 
 
-def capacidade(c, tras, N, T, e):
-    """Capacidade de carga última da sapata corrida (Vesić, com inclinação e B' = B − 2e)."""
-    solo = tras.camada(c["H"] + EPS)
-    Bl = c["B"] - 2 * abs(e)
+def capacidade(c, md, N, T, Bl):
+    """Capacidade de carga última da sapata corrida (Vesić, com inclinação da carga e largura efetiva B')."""
+    solo = md["plano"].camada(md["zd"] + EPS)
     if Bl <= 0 or N <= 0:
         return {"R": 0.0, "Bl": max(Bl, 0.0), "solo": solo["nome"]}
     f, coes = math.radians(solo["phi"]), solo["c"]
-    na = min(c["zwf"], c["zw"])                  # NA mais alto dos dois lados, a favor da segurança
     g_nat, g_sub = solo["gamma"], solo["gamma_sat"] - c["gamma_w"]
-    d = min(max(na - c["H"], 0.0), Bl)
-    g = g_sub + (g_nat - g_sub) * d / Bl
-    _, fr, _ = perfis(c)
-    q0 = fr.sv(c["hf"])                          # tensão efetiva na cota da base, do lado da frente
+    g = g_sub + (g_nat - g_sub) * min(max(min(c["zw"], c["zwf"]) - md["zt"], 0.0), Bl) / Bl
+    fr = c["camadas"][c["ff_solo"]]
+    z0 = md["zt"] - c["hf"]
+    sub = max(md["zt"] - max(min(c["zwf"], c["zw"]), z0), 0.0)
+    q0 = fr["gamma"] * (c["hf"] - sub) + (fr["gamma_sat"] - c["gamma_w"]) * sub
     if solo["phi"] > 0:
         Nq = math.exp(math.pi * math.tan(f)) * math.tan(math.pi / 4 + f / 2) ** 2
         Nc, Ng = (Nq - 1) / math.tan(f), 2 * (Nq + 1) * math.tan(f)
         r = max(1 - T / (N + Bl * coes / math.tan(f)), 0.0)
-        iq, ig = r ** 2, r ** 3                  # m = 2 (sapata corrida)
+        iq, ig = r ** 2, r ** 3                              # m = 2 (sapata corrida)
         ic = max(iq - (1 - iq) / (Nc * math.tan(f)), 0.0)
     else:
         Nq, Nc, Ng, iq, ig = 1.0, math.pi + 2, 0.0, 1.0, 1.0
         ic = max(1 - 2 * T / (Bl * coes * Nc), 0.0) if coes > 0 else 0.0
-    R = coes * Nc * ic + q0 * Nq * iq + g * Bl * Ng * ig / 2
-    return {"R": R, "Bl": Bl, "solo": solo["nome"], "phi": solo["phi"], "c": coes, "gamma": g, "q0": q0, "Nc": Nc, "Nq": Nq,
-            "Ng": Ng, "ic": ic, "iq": iq, "ig": ig}
+    return {"R": coes * Nc * ic + q0 * Nq * iq + g * Bl * Ng * ig / 2, "Bl": Bl, "solo": solo["nome"], "phi": solo["phi"], "c": coes,
+            "gamma": g, "q0": q0, "Nc": Nc, "Nq": Nq, "Ng": Ng, "ic": ic, "iq": iq, "ig": ig}
 
 
-def _verificar(c, V, emp, tras, com_q):
-    H, B = c["H"], c["B"]
+def _verificar(c, md, V, emp, com_q):
+    B, dz = md["B"], md["zd"] - md["zt"]
+    al, L = math.atan2(dz, B), math.hypot(B, dz)
     vert = [v for v in V if com_q or v["id"] != "q"]
-    W = sum(v["F"] for v in vert)
-    Mr = sum(v["F"] * v["x"] for v in vert)
-    # subpressão linear entre as pressões da frente e de trás
-    ut, up = tras.u(H), c["gamma_w"] * max(H - c["zwf"], 0.0)
-    U = (ut + up) / 2 * B
-    MU = up * B * B / 2 + (ut - up) * B * B / 3
-    N = W - U
-    Ma = emp["ativo"]["M"] + emp["agua"]["M"] + MU
-    Mres = Mr + emp["agua_frente"]["M"] + emp["passivo"]["M"]
-    Hat = emp["ativo"]["F"] + emp["agua"]["F"] - emp["agua_frente"]["F"]
-    Rat = max(N, 0) * math.tan(math.radians(c["delta_base"]))
-    # e pela resultante de todas as forças, sem contar o passivo (a favor da segurança)
-    e = B / 2 - (Mr + emp["agua_frente"]["M"] - Ma) / N if N > 0 else math.inf
-    contato = min(max(B - 2 * abs(e), 0.0), B)
-    Rad = c["a_base"] * contato
-    Hres = Rat + Rad + emp["passivo"]["F"]
-    T = max(Hat - emp["passivo"]["F"], 0.0)
-    cap = capacidade(c, tras, N, T, e) if math.isfinite(e) else {"R": 0.0, "Bl": 0.0}
+    W, Mr = sum(v["F"] for v in vert), sum(v["F"] * v["x"] for v in vert)
+    up, ut = c["gamma_w"] * max(md["zt"] - c["zwf"], 0.0), md["plano"].u(md["zd"])
+    if c["zwf"] >= SEM_AGUA:
+        up = 0.0
+    um = (up + ut) / 2
+    U, Uh, MU = um * B, um * dz, L * L * (up / 2 + (ut - up) / 3)
+    P = W - U
+    Mt = emp["ativo"]["M"] + emp["agua"]["M"] + MU
+    Hs = emp["ativo"]["F"] + emp["agua"]["F"] - emp["agua_frente"]["F"] - Uh
+    N, T = P * math.cos(al) + Hs * math.sin(al), Hs * math.cos(al) - P * math.sin(al)
+    # resultante na base: a terra da frente não entra na excentricidade (a favor da segurança)
+    s = (Mr + emp["agua_frente"]["M"] - Mt) / N if N > 0 else 0.0
+    e = L / 2 - s
+    contato = min(max(L - 2 * abs(e), 0.0), L)
+    Rat = max(N, 0.0) * math.tan(math.radians(c["delta_base"]))
+    Rad, Ep = c["a_base"] * contato, emp["frente"]["F"] * math.cos(al)
+    cap = capacidade(c, md, N, max(T - Ep, 0.0), contato)
     R = c["R_base"] if c["R_base"] is not None else cap["R"]
-    s = N / contato if contato > 0 else math.inf
-    fs = {"tombamento": Mres / Ma if Ma > EPS else math.inf, "deslizamento": Hres / Hat if Hat > EPS else math.inf,
-          "base": R / s if s > 0 else math.inf}
+    sig = N / contato if contato > 0 and N > 0 else math.inf
+    Mres = Mr + emp["agua_frente"]["M"] + emp["frente"]["M"]
+    fs = {"tombamento": Mres / Mt if Mt > EPS else math.inf, "deslizamento": (Rat + Rad + Ep) / T if T > EPS else math.inf,
+          "base": R / sig if sig > 0 else 0.0}
     lim = {"tombamento": c["FS_tomb"], "deslizamento": c["FS_desl"], "base": c["FS_base"]}
-    return {"com_q": com_q, "W": W, "U": U, "MU": MU, "N": N, "M_res": Mres, "M_tomb": Ma, "H_at": Hat, "R_atrito": Rat,
-            "R_adesao": Rad, "H_res": Hres, "e": e, "tensoes": _sapata(N, e, B) if N > 0 else None, "sigma": s,
-            "R": R, "capacidade": cap, "FS": fs, "ok": {k: fs[k] >= lim[k] for k in fs}, "u_talao": ut, "u_ponta": up}
+    return {"com_q": com_q, "W": W, "U": U, "V": P, "Hs": Hs, "alfa": math.degrees(al), "L": L, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt,
+            "R_atrito": Rat, "R_adesao": Rad, "R_frente": Ep, "H_res": Rat + Rad + Ep, "e": e, "sigma": sig, "R": R, "capacidade": cap,
+            "tensoes": _sapata(P, B / 2 - s * math.cos(al), B) if P > 0 else None, "FS": fs, "ok": {k: fs[k] >= lim[k] for k in fs},
+            "u_talao": ut, "u_ponta": up}
 
 
 def calcular(c):
-    H, hs = c["H"], c["H"] - c["hb"]
-    tras, frente, z0 = perfis(c)
-    x1 = c["ponta"]                              # face da frente (vertical)
-    dk = c["k2"] - c["k1"]
-    gc = c["gamma_conc"]
-    V = [{"id": "parede1", "nome": "Parede, parte retangular", "F": gc * c["k1"] * hs, "x": x1 + c["k1"] / 2},
-         {"id": "parede2", "nome": "Parede, parte triangular", "F": gc * dk * hs / 2, "x": x1 + c["k1"] + dk / 3},
-         {"id": "sapata", "nome": "Sapata", "F": gc * c["B"] * c["hb"], "x": c["B"] / 2},
-         {"id": "talao", "nome": "Terra sobre o talão", "F": tras.peso(0, hs) * c["talao"],
-          "x": c["B"] - c["talao"] / 2}]
-    # cunha de terra sobre a face inclinada da parede, por integração exata em cada trecho (peso linear por trecho)
-    F = M = 0.0
-    zs = sorted({0.0, hs} | {k["z1"] for k in tras.cams if k["z1"] < hs} | ({tras.zw} if 0 < tras.zw < hs else set()))
-    for a, b in zip(zs, zs[1:]):
-        g = tras.peso(a, b) / (b - a)
-        w = lambda z: dk * (1 - z / hs)          # largura de terra entre a face inclinada e o início do talão
-        for z, p in ((a, 1), ((a + b) / 2, 4), (b, 1)):      # Simpson: exato para polinômio até o 3º grau
-            dF = g * w(z) * (b - a) * p / 6
-            F += dF
-            M += dF * (x1 + c["k2"] - w(z) / 2)
-    V.append({"id": "cunha", "nome": "Terra sobre a face inclinada", "F": F, "x": M / F if F > EPS else x1 + c["k2"]})
-    hp = max(c["hf"] - c["hb"], 0.0)
-    ha = max(z0 - c["zwf"], 0.0)                 # lâmina d'água livre na frente
-    V.append({"id": "ponta", "nome": "Terra (e água) sobre a ponta",
-              "F": (frente.peso(0, hp) + c["gamma_w"] * ha) * c["ponta"], "x": c["ponta"] / 2})
-    V.append({"id": "q", "nome": "Sobrecarga sobre o talão e a face", "F": c["q"] * (c["talao"] + dk),
-              "x": c["B"] - (c["talao"] + dk) / 2})
+    md = modelo(c)
+    B, zt, zd, gw = md["B"], md["zt"], md["zd"], c["gamma_w"]
+    A, xg, _ = area(md["pts"])
+    V = [{"id": "muro", "nome": "Peso do muro", "F": c["gamma_conc"] * A, "x": xg}]
+    for cm in md["plano"].cams:                              # terra entre o tardoz e o plano, por camada
+        fx = [(cm["z0"], min(cm["z1"], c["zw"]), cm["gamma"], ""), (max(cm["z0"], c["zw"]), cm["z1"], cm["gamma_sat"], " (saturada)")]
+        for za, zb, g, suf in fx:
+            p = faixa(md["solo"], za, zb) if zb > za else []
+            a, x, _ = area(p) if p else (0.0, 0.0, 0.0)
+            if a > 1e-6:
+                V.append({"id": "terra", "nome": f"Terra atrás: {cm['nome']}{suf}", "F": g * a, "x": x})
+    z0 = zt - c["hf"]                                        # superfície do solo da frente
+
+    def sobre_ponta(z):
+        """Região sobre a ponta, da profundidade z até a sapata."""
+        fr = md["fr"]
+        if z >= fr[-1][1] or fr[-1][0] >= fr[-2][0] - EPS:
+            return []
+        return [(0.0, z), (_x(fr[:-1], z), z)] + [p for p in fr if p[1] > z]
+    if c["hf"] > 0:
+        s = c["camadas"][c["ff_solo"]]
+        na = c["zwf"]
+        for za, zb, g in ((z0, na, s["gamma"]), (max(na, z0), 1e9, s["gamma_sat"])):
+            p = faixa(sobre_ponta(z0), za, zb) if zb > za and sobre_ponta(z0) else []
+            a, x, _ = area(p) if p else (0.0, 0.0, 0.0)
+            if a > 1e-6:
+                V.append({"id": "ponta", "nome": "Terra sobre a ponta", "F": g * a, "x": x})
+    if c["zwf"] < z0 and sobre_ponta(c["zwf"]):
+        p = faixa(sobre_ponta(c["zwf"]), c["zwf"], z0)
+        a, x, _ = area(p) if p else (0.0, 0.0, 0.0)
+        if a > 1e-6:
+            V.append({"id": "agua", "nome": "Água sobre a ponta", "F": gw * a, "x": x})
+    tr = md["plano"].trechos("ativo", zd)
+    ea = resultante(tr, zt)
+    cb, sb = math.cos(md["beta"]), math.sin(md["beta"])
+    if sb > EPS:
+        V.append({"id": "eav", "nome": "Parcela vertical do empuxo ativo", "F": ea["F"] * sb, "x": B})
+    if c["q"] > 0:
+        V.append({"id": "q", "nome": "Sobrecarga sobre a terra do talão", "F": c["q"] * (B - md["xs"]), "x": (B + md["xs"]) / 2})
     for v in V:
         v["M"] = v["F"] * v["x"]
-    pas = resultante(frente.trechos("passivo", c["hf"]), c["hf"]) if c["hf"] > 0 else {"F": 0.0, "M": 0.0, "y": 0.0}
-    pas = {"F": pas["F"] * c["f_passivo"], "M": pas["M"] * c["f_passivo"], "y": pas["y"]}
-    hw = max(H - c["zwf"], 0.0)
-    emp = {"ativo": resultante(tras.trechos("ativo", H), H), "agua": resultante(tras.trechos_agua(H), H),
-           "agua_frente": {"F": c["gamma_w"] * hw ** 2 / 2, "M": c["gamma_w"] * hw ** 3 / 6, "y": hw / 3}, "passivo": pas}
-    # duas situações: sobrecarga só no empuxo (fora do talão, a pior para tombar e deslizar) e em todo o terreno
-    comb = [_verificar(c, V, emp, tras, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
+    frente = {"F": 0.0, "M": 0.0, "y": 0.0}
+    if c["hf"] > 0:
+        s = dict(c["camadas"][c["ff_solo"]], espessura=1e9)
+        pf = Perfil([s], 0.0, z0, c["zwf"], gw)
+        if c["zwf"] < z0:                                    # lâmina d'água livre não pesa no esqueleto do solo
+            pf.zw = z0
+        frente = resultante(pf.trechos(c["ff_tipo"], zt), zt)
+    hw = max(zt - c["zwf"], 0.0)
+    emp = {"ativo": {"F": ea["F"] * cb, "M": ea["M"] * cb, "y": ea["y"]}, "agua": resultante(md["plano"].trechos_agua(zd), zt),
+           "agua_frente": {"F": gw * hw ** 2 / 2, "M": gw * hw ** 3 / 6, "y": hw / 3}, "frente": frente}
+    # duas situações: sobrecarga só atrás do talão (a pior para tombar e deslizar) e em todo o terreno
+    comb = [_verificar(c, md, V, emp, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
     pior = {k: min(x["FS"][k] for x in comb) for k in ("tombamento", "deslizamento", "base")}
     from .concreto import dimensionar
-    r = {"verticais": V, "empuxos": emp, "combinacoes": comb, "FS": pior,
+    r = {"verticais": V, "empuxos": emp, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "combinacoes": comb, "FS": pior,
          "ok": {k: all(x["ok"][k] for x in comb) for k in pior},
-         "coef": [{k: cm[k] for k in ("nome", "phi", "c", "Ka", "K0", "Kp")} for cm in tras.cams],
-         "diagramas": {"ativo": tras.trechos("ativo", H), "agua": tras.trechos_agua(H)}}
-    r["concreto"] = dimensionar(c, tras, frente, comb)
+         "coef": [{k: cm[k] for k in ("nome", "phi", "c", "Ka", "K0", "Kp")} for cm in md["plano"].cams],
+         "diagramas": {"ativo": tr, "agua": md["plano"].trechos_agua(zd)}}
+    r["concreto"] = dimensionar(c, md, comb, ea["F"] * sb)
     r["ok_geral"] = all(r["ok"].values()) and all(s["ok"] for s in r["concreto"].values())
     return r

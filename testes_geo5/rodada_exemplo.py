@@ -2,13 +2,13 @@ import sys, time, json, traceback
 from pathlib import Path
 AQ = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQ), str(AQ.parent), r"C:\Users\User\geo5_testes"]
-from trava import trava
-from foto import foto
+from muro.geo5 import trava
+from muro.geo5.foto import foto
 from muro.geo5 import driver, modelo, cantilever as K
 from muro.caso import normalizar
-S = AQ / "saida2"; S.mkdir(exist_ok=True)
+S = AQ / "saida5"; S.mkdir(exist_ok=True)
 c = normalizar(json.loads((AQ.parent / "exemplos/exemplo_4m.json").read_text(encoding="utf-8")))
-modelo.gerar_xml(dict(c, L=c["H"]), S / "p.xml")
+modelo.gerar_xml(dict(c, L=c["geo"]["zd"]), S / "p.xml")
 def despejar(g, nome):
     foto(g.main.handle, str(S / f"{nome}.png"))
     with open(S / f"{nome}.txt", "w", encoding="utf-8") as f:
@@ -23,18 +23,15 @@ def passo(g, nome, f):
     try: f()
     except Exception: print("FALHOU", nome); traceback.print_exc(limit=-3)
     despejar(g, nome)
-with trava(3000):
+with trava.usar(espera=5400):
     g = driver.Geo5("sheeting_check").abrir()
     try: g.importar_xml(S / "p.xml"); g.copiar_dados()
     finally: g.fechar()
     g = driver.Geo5("cantilever_wall").abrir()
     try:
         g.colar_dados_novo()
-        def geo():
-            campos, s = K.geometria(g, c); print("campos", sorted(campos))
-            despejar(g, "geo_a")
-            K.digitar(campos[(2, 1)], s)
-        passo(g, "geo_b", geo)
+        ge = c["muro"]
+        passo(g, "geo_b", lambda: K.geometria(g, 8, ge))
         def dialogo_concreto():
             K.abrir(g, "material"); q = K.sub(g, "Material")
             K.digitar(K.visiveis(q, "TEnvTextInputControl")[0], c["gamma_conc"])

@@ -3,53 +3,65 @@ import json, math, sys
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(R))
+from muro import formas as F
 from muro.caso import normalizar, ErroCaso
-from muro.calculo import calcular
+from muro.calculo import calcular, modelo, area
+from muro.concreto import _tensao
 base = json.loads((R / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
-def caso(**k):
-    d = json.loads(json.dumps(base)); d["talao"] = 1.7; d.update(k); return normalizar(d)
+def caso(muro=None, **k):
+    d = json.loads(json.dumps(base)); d["muro"]["v2"] = 1.7; d["ff_tipo"] = "nao"; d["muro"].update(muro or {}); d.update(k); return normalizar(d)
 def perto(a, b, t=1e-6): assert abs(a - b) <= t * max(1, abs(b)), (a, b)
 um = [{"nome": "A", "espessura": 20, "gamma": 18, "gamma_sat": 20, "phi": 30, "c": 0, "E": 30, "nu": .3}]
 
-# 1. solo único seco, sem sobrecarga: Ea = Ka·γ·H²/2 em H/3
+# 1. solo único seco: Ea = Ka·γ·H²/2 em H/3; pesos e FS à mão
 r = calcular(caso(camadas=um, q=0)); a = r["empuxos"]["ativo"]
 perto(a["F"], 18 * 16 / 2 / 3); perto(a["y"], 4 / 3)
-# 2. terra: talão + cunha = área × γ, com momento conferido por integração fina
-V = {v["id"]: v for v in r["verticais"]}
-perto(V["talao"]["F"], 18 * 3.6 * 1.7); perto(V["cunha"]["F"], 18 * .2 * 3.6 / 2)
-perto(V["cunha"]["x"], .7 + .2 + 2 / 3 * .2)
-# 3. FS à mão
-W = sum(v["F"] for v in V.values()); M = sum(v["F"] * v["x"] for v in V.values())
-perto(r["FS"]["tombamento"], M / (48 * 4 / 3)); perto(r["FS"]["deslizamento"], W * math.tan(math.radians(21.3)) / 48)
-# 4. água: empuxo e subpressão; níveis iguais dos dois lados se anulam na horizontal
+Wm = 25 * (.2 * 3.6 + .2 * 3.6 / 2 + 2.8 * .4); Wt = 18 * (3.6 * 1.7 + .2 * 3.6 / 2)
+Mm = 25 * (.72 * .8 + .36 * (.9 + .2 / 3) + 1.12 * 1.4) + 18 * (3.6 * 1.7 * 1.95 + .36 * (.9 + .4 / 3))
+perto(sum(v["F"] for v in r["verticais"]), Wm + Wt); perto(sum(v["M"] for v in r["verticais"]), Mm)
+perto(r["FS"]["tombamento"], Mm / (48 * 4 / 3)); perto(r["FS"]["deslizamento"], (Wm + Wt) * math.tan(math.radians(21.3)) / 48)
+# 2. água
 r = calcular(caso(camadas=um, q=0, zw=1.0, zwf=3.2)); cb = r["combinacoes"][0]
 perto(r["empuxos"]["agua"]["F"], 45); perto(cb["U"], (30 + 8) / 2 * 2.8)
 r = calcular(caso(camadas=um, q=0, zw=2.0, zwf=2.0)); e = r["empuxos"]; perto(e["agua"]["F"], e["agua_frente"]["F"])
-# 5. equilíbrio: tensões de contato devolvem N e M; cortes da ponta e do talão equilibram a parede
-for kw in ({}, {"zw": 1.5, "zwf": 3.4}, {"talao": 0.9}, {"camadas": um}):
-    c = caso(**kw); r = calcular(c)
-    for cb in r["combinacoes"]:
-        t, n = cb["tensoes"], 4000
-        from muro.concreto import _tensao, _esforcos_aba
-        xs = [(i + .5) * c["B"] / n for i in range(n)]
-        perto(sum(_tensao(t, c["B"], x) for x in xs) * c["B"] / n, cb["N"], 1e-3)
-        perto(sum(_tensao(t, c["B"], x) * (c["B"] / 2 - x) for x in xs) * c["B"] / n, cb["N"] * cb["e"], 5e-3)
-        for lado, L in (("ponta", c["ponta"]), ("talao", c["talao"])):
-            f = lambda d: _tensao(t, c["B"], L - d if lado == "ponta" else c["B"] - L + d) + cb["u_ponta"] + (cb["u_talao"] - cb["u_ponta"]) * (L - d if lado == "ponta" else c["B"] - L + d) / c["B"] - 50
-            ds = [(i + .5) * L / n for i in range(n)]
-            m, v = _esforcos_aba(c, cb, lado, 50)
-            perto(v, sum(map(f, ds)) * L / n, 1e-3); perto(m, sum(f(d) * d for d in ds) * L / n, 1e-3)
-# 6. flexão: As satisfaz o equilíbrio da seção
-c = caso(); s = calcular(c)["concreto"]["parede"]
-x = s["xd"] * s["d"]; perto(.85 * 25e3 / 1.4 * .8 * x, s["As_calc"] / 1e4 * 500e3 / 1.15); perto(.85 * 25e3 / 1.4 * .8 * x * (s["d"] - .4 * x), s["Md"])
-# 7. parede em repouso, à mão (só a camada 1 até 3 m e a 2 até 3,6 m)
-k1, k2 = .5, 1 - math.sin(math.radians(32)); q3 = 10 + 54
-f = k1 * (10 * 3 + 18 * 4.5) + k2 * (q3 * .6 + 19 * .18); perto(s["Vk"], f)
-# 8. campo vazio é erro, nunca valor padrão
-for k in ("delta_base", "FS_base", "cob"):
-    try: caso(**{k: ""}); raise SystemExit("aceitou vazio: " + k)
+# 3. tudo submerso: pesos submersos (Arquimedes)
+r = calcular(caso(camadas=um, q=0, zw=0, zwf=0)); cb = r["combinacoes"][0]
+perto(cb["V"], 15 * 1.12 + 15 * 1.08 + 10 * (3.6 * 1.7 + .36), 1e-6)
+# 4. talude infinito: Rankine inclinado, a altura do plano cresce com o terreno
+c = caso(camadas=um, q=0, terreno_tipo=2, terreno={"s": 3}); r = calcular(c); b = math.atan(1 / 3)
+H = 4 + 1.9 / 3; cb_, cf = math.cos(b), math.cos(math.radians(30)); q_ = math.sqrt(cb_ ** 2 - cf ** 2); K = cb_ * (cb_ - q_) / (cb_ + q_)
+perto(r["beta"], math.degrees(b)); perto(r["Ea"], K * 18 * H * H / 2); perto(r["empuxos"]["ativo"]["F"], r["Ea"] * cb_)
+# 5. frente: repouso com γ·h²/2·K0
+r = calcular(caso(camadas=um, ff_tipo="repouso", ff_solo="A", hf=.8)); perto(r["empuxos"]["frente"]["F"], .5 * 18 * .32)
+perto([v for v in r["verticais"] if v["id"] == "ponta"][0]["F"], 18 * .4 * .7)
+# 6. todas as formas de muro × terreno: área de terra fecha com o retângulo, equilíbrio da base
+g = dict(k=.25, h=4.0, h1=1.2, h2=.3, xx=.5, z1=.1, z2=.3, v1=.8, v2=2.6, v3=.5, x1=.9, x2=.4, x3=.3, k1=.9, shank=.45, s1=20, s2=15)
+t = dict(s=4, d=3, x1=1.0, x2=1.5, x3=1.0, x4=1.5, z1=.6, z2=.5, pontos="1 -0,3; 2 -0,2; 4 -0,8")
+n = 0
+for f, (nf, cs) in F.MUROS.items():
+    for tt, (nt, ct) in F.TERRENOS.items():
+        d = json.loads(json.dumps(base)); d.update(forma=f, muro={k: g[k] for k in cs}, terreno_tipo=tt, terreno={k: t[k] for k in ct}, zw=3.0, zwf=4.2)
+        c = normalizar(d); md = modelo(c); r = calcular(c); n += 1
+        N = 20000; xs = [(i + .5) * md["B"] / N for i in range(N)]
+        for cb in r["combinacoes"]:
+            ts = cb["tensoes"]; perto(sum(_tensao(ts, md["B"], x) for x in xs) * md["B"] / N, cb["V"], 2e-3)
+        # terra + muro (sem dente, acima da sapata do talão) + frente vazia = área sob o terreno: integra coluna a coluna
+        zb = md["tras"][-2][1]
+        if f not in (3, 4, 5, 6, 16):
+            tr = lambda x: (md["cota"](x) if x > md["xs"] else 0.0)
+            tot = 0.0; M = 4000
+            for i in range(M):
+                x = md["xs"] + (i + .5) * (md["B"] - md["xs"]) / M
+                prof = max((z for (x0, z0), (x1, z1) in zip(md["tras"][:-1], md["tras"][1:-1]) if min(x0, x1) <= x <= max(x0, x1) and x1 != x0 for z in [z0 + (z1 - z0) * (x - x0) / (x1 - x0)]), default=zb)
+                tot += (prof - tr(x)) * (md["B"] - md["xs"]) / M
+            perto(area(md["solo"])[0], tot, 3e-3)
+# 7. flexão: As satisfaz o equilíbrio; parede em repouso à mão
+s = calcular(caso())["concreto"]["parede"]; x = s["xd"] * s["d"]
+perto(.85 * 25e3 / 1.4 * .8 * x, s["As_calc"] / 1e4 * 500e3 / 1.15); perto(.85 * 25e3 / 1.4 * .8 * x * (s["d"] - .4 * x), s["Md"])
+k2 = 1 - math.sin(math.radians(32)); perto(s["Vk"], .5 * (30 + 81) + k2 * (64 * .6 + 19 * .18))
+# 8. campo vazio ou geometria impossível é erro
+for kw in ({"delta_base": ""}, {"FS_base": ""}, {"muro": {"k": ""}}, {"terreno_tipo": 2, "terreno": {"s": 1.2}}, {"zw": 3, "zwf": 2}):
+    try: calcular(caso(**kw)); raise SystemExit(f"aceitou: {kw}")
     except ErroCaso: pass
-r = calcular(caso())
-print("FS", {k: round(v, 3) for k, v in r["FS"].items()}, r["ok"], "e", [round(x["e"], 3) for x in r["combinacoes"]])
-for k, s in r["concreto"].items(): print(k, {a: round(b, 3) if isinstance(b, float) else b for a, b in s.items()})
-print("todos os testes passaram")
+r = calcular(normalizar(base))
+print("FS", {k: round(v, 3) for k, v in r["FS"].items()}, "Ea", round(r["Ea"], 2)); print(n, "combinações de muro e terreno; todos os testes passaram")

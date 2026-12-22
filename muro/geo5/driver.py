@@ -98,7 +98,10 @@ class Geo5:
                             w.close()
                         except Exception:  # noqa: BLE001
                             pass
-                self.main.close()
+                import win32con
+                import win32gui
+                # PostMessage e não main.close(): o close() do pywinauto desiste quando aparece o "salvar?"
+                win32gui.PostMessage(self.main.handle, win32con.WM_CLOSE, 0, 0)
                 t0 = time.time()
                 while self.proc.poll() is None and time.time() - t0 < timeout:
                     mb = self._visivel("TMsgBox")
@@ -286,18 +289,22 @@ class Geo5:
                    lambda: self._visivel("#32770") is not None or self._visivel("TEnvOpenDialogForm") is not None)
         self._dialogo_arquivo(xml)
         time.sleep(2)
-        q = self.app.window(class_name="TMsgBox", visible_only=True)
-        if q.exists(timeout=3):                  # "arquivo mudou, salvar?" -> No
-            txt = " ".join(c.window_text() for c in q.descendants())
-            if "rror" in q.window_text() or "rror" in txt:
-                raise ErroGeo5(f"O GEO5 recusou o XML: {txt.strip()[:300]}")
-            self._responder(q, ("No", "&No"))
+        # "arquivo mudou, salvar?" -> No, em qualquer momento da importação; qualquer outra mensagem é erro
+        t0 = time.time()
+        while time.time() - t0 < 6:
+            m = self._visivel("TMsgBox")
+            if m is None:
+                time.sleep(0.4)
+                continue
+            botoes = [c.window_text().replace("&", "") for c in m.descendants()]
+            if "Yes" in botoes and "No" in botoes:
+                self._responder(m, ("No",))
+                t0 = time.time()
+                continue
+            txt = " ".join(c.window_text() for c in m.descendants() if c.window_text()).strip()
+            self._responder(m, ("OK",))
+            raise ErroGeo5(f"Erro ao importar o XML: {txt[:300]}")
         self._esperar_pronto()
-        erro = self.app.window(class_name="TMsgBox", visible_only=True)
-        if erro.exists(timeout=2):
-            txt = " ".join(c.window_text() for c in erro.descendants())
-            self._responder(erro, ("OK", "&OK"))
-            raise ErroGeo5(f"Erro ao importar o XML: {txt.strip()[:300]}")
 
     def _esperar_pronto(self, timeout=600):
         t0 = time.time()

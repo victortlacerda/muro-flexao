@@ -4,8 +4,8 @@ from __future__ import annotations
 import math
 from html import escape
 
-from . import croqui
-from .caso import CAMPOS, SEM_AGUA
+from . import croqui, formas
+from .caso import CAMPOS, FRENTE, SEM_AGUA
 from .croqui import br
 
 CSS = """@page{size:A4;margin:3cm 2cm 2cm 3cm}body{font:12pt/1.5 Arial,sans-serif;color:#000;background:#fff;max-width:17cm;margin:2cm auto;text-align:justify}
@@ -44,7 +44,7 @@ def _sit(ok):
 
 
 def html(c, r, geo5=None):
-    d, e, H, B = Doc(), r["empuxos"], c["H"], c["B"]
+    d, e, H, B = Doc(), r["empuxos"], c["geo"]["zd"], c["geo"]["B"]
     na = lambda z: "sem água" if z >= SEM_AGUA else f"{br(z)} m"
     d.o.append(f"<h1>Memória de cálculo<br>{escape(c['nome'])}</h1>")
     d.h("1 Resultado")
@@ -55,22 +55,33 @@ def html(c, r, geo5=None):
           [(NOMES[k], br(v), br(lim[k]), _sit(r["ok"][k])) for k, v in r["FS"].items()])
     d.h("2 Dados de entrada")
     un = lambda k: "" if CAMPOS[k][1] == "-" else " " + CAMPOS[k][1]
-    d.tab("Geometria, ações e materiais", ("Dado", "Valor", "Significado"),
+    fm, ft = formas.MUROS[c["forma"]], formas.TERRENOS[c["terreno_tipo"]]
+    ln = lambda cp, v: [(cp[k][0], (f"{x:g}".replace(".", ",") + (" m" if cp[k][1] == "m" else "")) if k != "pontos" else x, cp[k][2]) for k, x in v.items()]
+    d.tab(f"Muro (Geometry): forma {c['forma']}, {fm[0]}", ("Campo", "Valor", "Significado"), ln(formas.CAMPOS, c["muro"]))
+    d.tab(f"Terreno (Terrain): forma {c['terreno_tipo']}, {ft[0]}", ("Campo", "Valor", "Significado"),
+          [("Depth of terrain below top of wall", br(c["terreno_h"]) + " m", "profundidade do terreno abaixo do topo do muro")] + ln(formas.CAMPOS_T, c["terreno"]))
+    d.tab("Ações, resistências e materiais", ("Dado", "Valor", "Significado"),
           [(CAMPOS[k][0], f"{c[k]:g}".replace(".", ",") + un(k), CAMPOS[k][2]) for k in CAMPOS]
           + [("NA atrás do muro", na(c["zw"]), "profundidade a partir do topo"), ("NA na frente do muro", na(c["zwf"]), "profundidade a partir do topo"),
+             ("Resistência na frente (FF resistance)", FRENTE[c["ff_tipo"]] + ("" if c["ff_tipo"] == "nao" else f"; h = {br(c['hf'])} m; {c['camadas'][c['ff_solo']]['nome']}"), "terra à frente da sapata"),
              ("Capacidade de carga última R", "calculada (seção 6)" if c["R_base"] is None else br(c["R_base"], 1) + " kPa", "valor último, sem dividir pelo FS"),
              ("Empuxo no dimensionamento da parede", c["empuxo_parede"], "escolhido na entrada")])
     d.tab("Solos", ("Camada", "Esp. (m)", "γ (kN/m³)", "γsat (kN/m³)", "φ (°)", "c (kPa)", "Ka", "K0"),
           [(m["nome"], br(m["espessura"]), br(m["gamma"], 1), br(m["gamma_sat"], 1), br(m["phi"], 1), br(m["c"], 1), br(k["Ka"], 3), br(k["K0"], 3))
            for m, k in zip(c["camadas"], r["coef"])])
     d.fig("Seção do muro, camadas e empuxos (em escala)", croqui.secao(c, r))
+    d.fig("Vista tridimensional do muro e do terreno", croqui.vista3d(c))
     d.h("3 Empuxos")
-    d.p("O empuxo ativo é o de Rankine, com terreno horizontal, no plano vertical que passa pelo fim do talão. A terra sobre o talão "
+    d.p("O empuxo ativo é o de Rankine, no plano vertical que passa pelo fim do talão. A terra sobre o talão "
         "trabalha com o muro. Onde a coesão daria tração, a tensão é tomada igual a zero.")
-    d.eq("Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
+    if c["terreno_tipo"] != 1:
+        d.p("O terreno não é horizontal. Ele entra no empuxo por uma inclinação equivalente β: a maior inclinação média entre o plano do empuxo "
+            "e os pontos do terreno situados de uma a duas alturas do plano para trás; quando o terreno só desce, β = 0. "
+            f"Aqui, β = {br(r['beta'], 1)}°. É uma simplificação do cálculo manual; o GEO5 usa o terreno quebrado.")
+    d.eq("Ka = cos β·[cos β − √(cos²β − cos²φ)] / [cos β + √(cos²β − cos²φ)]" if r["beta"] > 1e-6 else "Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
     d.tab("Tensões do empuxo ativo por trecho", ("De z (m)", "σ'a (kPa)", "Até z (m)", "σ'a (kPa)", "Força (kN/m)"),
           [(br(a), br(sa), br(b), br(sb), br((sa + sb) / 2 * (b - a))) for a, sa, b, sb in r["diagramas"]["ativo"]])
-    nomes = {"ativo": "Empuxo ativo", "agua": "Água atrás", "agua_frente": "Água na frente", "passivo": "Passivo na frente (fração adotada)"}
+    nomes = {"ativo": "Empuxo ativo", "agua": "Água atrás", "agua_frente": "Água na frente", "frente": "Solo na frente"}
     d.tab("Resultantes horizontais", ("Ação", "Força (kN/m)", "Altura sobre a base (m)", "Momento (kN·m/m)"),
           [(nomes[k], br(v["F"]), br(v["y"]), br(v["M"])) for k, v in e.items() if v["F"] > 0])
     d.h("4 Forças verticais")
@@ -82,12 +93,20 @@ def html(c, r, geo5=None):
     for cb in r["combinacoes"]:
         if len(r["combinacoes"]) == 2:
             d.h("Sobrecarga em todo o terreno" if cb["com_q"] else "Sobrecarga só atrás do talão", 3)
-        d.eq(f"N = ΣV − U = {br(cb['W'])} − {br(cb['U'])} = {br(cb['N'])} kN/m   (U = subpressão)",
-             f"FS tombamento = M_res / M_tomb = {br(cb['M_res'])} / {br(cb['M_tomb'])} = {br(cb['FS']['tombamento'])}",
-             f"H_res = N·tan δ + a·B' + Ep = {br(cb['R_atrito'])} + {br(cb['R_adesao'])} + {br(e['passivo']['F'])} = {br(cb['H_res'])} kN/m",
-             f"FS deslizamento = H_res / H_at = {br(cb['H_res'])} / {br(cb['H_at'])} = {br(cb['FS']['deslizamento'])}",
-             f"e = B/2 − ΣM/N = {br(cb['e'], 3)} m   (B/6 = {br(B / 6, 3)} m)", f"σ = N / (B − 2|e|) = {br(cb['sigma'], 1)} kPa",
-             f"FS da base = R / σ = {br(cb['R'], 1)} / {br(cb['sigma'], 1)} = {br(cb['FS']['base'])}")
+        inc = abs(cb["alfa"]) > 1e-9
+        L = cb["L"]
+        eqs = [f"V = ΣV − U = {br(cb['W'])} − {br(cb['U'])} = {br(cb['V'])} kN/m   (U = subpressão)",
+               f"FS tombamento = M_res / M_tomb = {br(cb['M_res'])} / {br(cb['M_tomb'])} = {br(cb['FS']['tombamento'])}"]
+        if inc:
+            eqs += [f"H = {br(cb['Hs'])} kN/m; a base vai da ponta ao fundo no fim do talão, com α = {br(cb['alfa'], 1)}° e L = {br(L)} m",
+                    f"N = V·cos α + H·sen α = {br(cb['N'])} kN/m;  T = H·cos α − V·sen α = {br(cb['T'])} kN/m"]
+        else:
+            eqs += [f"N = V = {br(cb['N'])} kN/m;  T = H = {br(cb['T'])} kN/m"]
+        eqs += [f"H_res = N·tan δ + a·B' + S_frente = {br(cb['R_atrito'])} + {br(cb['R_adesao'])} + {br(cb['R_frente'])} = {br(cb['H_res'])} kN/m",
+                f"FS deslizamento = H_res / T = {br(cb['H_res'])} / {br(max(cb['T'], 0))} = {br(cb['FS']['deslizamento'])}",
+                f"e = {br(cb['e'], 3)} m;  |e|/B = {br(abs(cb['e']) / L, 3)}   (GEO5, configuração Brasil: até 0,333)",
+                f"σ = N / (B − 2|e|) = {br(cb['sigma'], 1)} kPa;  FS da base = R / σ = {br(cb['R'], 1)} / {br(cb['sigma'], 1)} = {br(cb['FS']['base'])}"]
+        d.eq(*eqs)
         d.fig("Tensões de contato na base", croqui.tensoes(c, cb))
     d.h("6 Capacidade de carga da fundação")
     if c["R_base"] is not None:
@@ -104,14 +123,13 @@ def html(c, r, geo5=None):
     d.p(f"Os esforços são calculados na face de cada engaste. A parede recebe o empuxo {'em repouso' if c['empuxo_parede'] == 'repouso' else 'ativo'} e a água. "
         "A ponta e o talão recebem a tensão de contato menos o peso próprio e a carga de cima.")
     d.eq("Md = γf·Mk", "As = Md / [fyd·(d − 0,4x)], com x/d ≤ 0,45", "As mín: momento 0,8·W0·fctk,sup e taxa mínima de 0,15%", "VRd1 = 0,25·fctd·k·(1,2 + 40ρ)·b·d, com k = 1,6 − d ≥ 1")
-    pt = {"parede": "Parede", "ponta": "Ponta", "talao": "Talão"}
     S = r["concreto"]
     d.tab("Flexão", ("Seção", "Md (kN·m/m)", "d (m)", "x/d", "As calc. (cm²/m)", "As mín. (cm²/m)", "As adotada (cm²/m)", "Face tracionada", "Situação"),
-          [(pt[k], br(s["Md"]), br(s["d"], 3), br(s["xd"], 3), br(s["As_calc"]), br(s["As_min"]), br(s["As"]), s["face_tracionada"], _sit(s["ok_flexao"])) for k, s in S.items()])
+          [(s["nome"], br(s["Md"]), br(s["d"], 3), br(s["xd"], 3), br(s["As_calc"]), br(s["As_min"]), br(s["As"]), s["face_tracionada"], _sit(s["ok_flexao"])) for k, s in S.items()])
     ab = math.pi * (c["phi_barra"] / 10) ** 2 / 4
     d.tab("Cortante sem estribo e espaçamento da barra escolhida", ("Seção", "Vd (kN/m)", "VRd1 (kN/m)", "Situação", f"Espaçamento de φ{c['phi_barra']:g} mm".replace(".", ",")),
-          [(pt[k], br(s["Vd"]), br(s["VRd1"]), _sit(s["ok_cortante"]), f"{math.floor(ab / s['As'] * 100)} cm" if s["As"] else "–") for k, s in S.items()])
-    d.p("O espaçamento é o que cobre a área necessária. O limite máximo de espaçamento, as ancoragens, a armadura secundária e a fissuração não são verificados aqui.")
+          [(s["nome"], br(s["Vd"]), br(s["VRd1"]), _sit(s["ok_cortante"]), f"{math.floor(ab / s['As'] * 100)} cm" if s["As"] else "–") for k, s in S.items()])
+    d.p("O espaçamento é o que cobre a área necessária. O limite máximo de espaçamento, as ancoragens, a armadura secundária, a fissuração, o dente e a estabilidade global não são verificados aqui.")
     d.fig("Posição das armaduras principais", croqui.armaduras(c, r))
     d.h("8 Conferência no GEO5 2024 (Cantilever Wall)")
     if geo5 is None:

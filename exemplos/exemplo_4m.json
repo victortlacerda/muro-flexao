@@ -1,6 +1,7 @@
-{"nome": "Exemplo: muro de flexão de 4 m", "H": 4.0, "k1": 0.20, "k2": 0.40, "ponta": 0.70, "talao": 2.30, "hb": 0.40, "hf": 0.80,
- "q": 10.0, "gamma_w": 10.0, "zw": null, "zwf": null, "gamma_conc": 25.0, "delta_base": 21.3, "a_base": 0.0, "f_passivo": 0.0,
- "R_base": null, "FS_tomb": 1.5, "FS_desl": 1.5, "FS_base": 3.0, "empuxo_parede": "repouso",
+{"nome": "Exemplo: muro de flexão de 4 m", "forma": 8, "muro": {"k": 0.20, "h": 3.60, "xx": 0.40, "v1": 0.70, "v2": 2.30, "s2": 18},
+ "terreno_tipo": 1, "terreno": {}, "terreno_h": 0, "ff_tipo": "repouso", "ff_solo": "Silte arenoso residual", "hf": 0.80,
+ "q": 10.0, "gamma_w": 10.0, "zw": null, "zwf": null, "gamma_conc": 25.0, "delta_base": 21.3, "a_base": 0.0, "R_base": null,
+ "FS_tomb": 1.5, "FS_desl": 1.5, "FS_base": 3.0, "empuxo_parede": "repouso",
  "fck": 25, "fyk": 500, "gamma_c": 1.4, "gamma_s": 1.15, "gamma_f": 1.4, "cob": 0.04, "phi_barra": 12.5,
  "camadas": [{"nome": "Areia siltosa", "espessura": 3.0, "gamma": 18, "gamma_sat": 20, "phi": 30, "c": 0, "E": 30, "nu": 0.3},
              {"nome": "Silte arenoso residual", "espessura": 10.0, "gamma": 19, "gamma_sat": 20, "phi": 32, "c": 5, "E": 40, "nu": 0.3}]}

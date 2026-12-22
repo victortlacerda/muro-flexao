@@ -7,12 +7,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import croqui, fluxo
+from . import croqui, fluxo, formas
 from .calculo import calcular
-from .caso import CAMADA, CAMPOS, ErroCaso, normalizar
+from .caso import CAMADA, CAMPOS, FRENTE, ErroCaso, normalizar
 
 RAIZ = Path(__file__).resolve().parent.parent
-ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript")}
+ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/vista3d.js": ("vista3d.js", "text/javascript"), "/cotas.js": ("cotas.js", "text/javascript")}
 
 
 class Tratador(BaseHTTPRequestHandler):
@@ -45,7 +45,9 @@ class Tratador(BaseHTTPRequestHandler):
             return self._envia((RAIZ / "interface" / nome).read_bytes(), tipo)
         if p == "/api/campos":
             ex = json.loads((RAIZ / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
-            return self._envia({"campos": CAMPOS, "camada": CAMADA, "exemplo": ex})
+            return self._envia({"campos": CAMPOS, "camada": CAMADA, "exemplo": ex, "frente": FRENTE, "campos_muro": formas.CAMPOS, "campos_terreno": formas.CAMPOS_T,
+                                "muros": {n: dict(nome=v[0], campos=v[1], fig=croqui.figura_forma(n)) for n, v in formas.MUROS.items()},
+                                "terrenos": {n: dict(nome=v[0], campos=v[1], fig=croqui.figura_terreno(n)) for n, v in formas.TERRENOS.items()}})
         if p.startswith("/memoria/"):
             arq = (fluxo.RESULTADOS / p[9:] / "memoria.html").resolve()
             if arq.is_relative_to(fluxo.RESULTADOS.resolve()) and arq.is_file():
@@ -61,7 +63,7 @@ class Tratador(BaseHTTPRequestHandler):
             if p == "/api/calcular":
                 c = normalizar(d)
                 r = calcular(c)
-                return self._envia({"resultado": r, "croqui": croqui.secao(c, r)})
+                return self._envia({"resultado": r, "croqui": croqui.secao(c, r), "cena": croqui.cena(c)})
             if p == "/api/memoria":
                 return self._envia({"url": "/memoria/" + Path(fluxo.executar(d)["pasta"]).name})
         except (ErroCaso, ValueError, TypeError, AttributeError) as e:

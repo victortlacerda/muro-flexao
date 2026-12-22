@@ -2,8 +2,8 @@ import sys, time, json
 from pathlib import Path
 AQ = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQ), str(AQ.parent), r"C:\Users\User\empuxos-de-terra", r"C:\Users\User\geo5_testes"]
-from trava import trava
-from foto import foto
+from muro.geo5 import trava
+from muro.geo5.foto import foto
 from muro.geo5 import driver, modelo
 from empuxos import caso as C
 S = AQ / "saida"; S.mkdir(exist_ok=True)
@@ -17,7 +17,7 @@ def despejar(g, nome):
             f.write(f"## {w.class_name()} {w.window_text()!r} {w.rectangle()}\n")
             for x in w.descendants():
                 if x.is_visible(): f.write(f"{x.class_name()} | {x.window_text()!r} | {x.rectangle()} | {x.is_enabled()}\n")
-with trava(3000):
+with trava.usar(espera=5400):
     g = driver.Geo5("sheeting_check").abrir()
     try: g.importar_xml(S / "p.xml"); g.copiar_dados()
     finally: g.fechar()

@@ -4,13 +4,14 @@ from __future__ import annotations
 import math
 
 
-def _esforcos_parede(c, tras, hs):
-    """Momento e cortante característicos no engaste da parede: empuxo escolhido + água."""
+def _esforcos_parede(c, md, z):
+    """Momento e cortante característicos na seção da parede à profundidade z: empuxo escolhido (horizontal) + água.
+    Desprezados, a favor da segurança: a terra da frente, o peso próprio e o alívio do console."""
     from .calculo import resultante
-    a = resultante(tras.trechos(c["empuxo_parede"], hs), hs)
-    w = resultante(tras.trechos_agua(hs), hs)
-    hf = max(hs - c["zwf"], 0.0)                 # a água da frente alivia; o solo da frente é desprezado
-    return a["M"] + w["M"] - c["gamma_w"] * hf ** 3 / 6, a["F"] + w["F"] - c["gamma_w"] * hf ** 2 / 2
+    p = md["parede"]
+    a, w = resultante(p.trechos(c["empuxo_parede"], z), z), resultante(p.trechos_agua(z), z)
+    cb, hf = math.cos(p.beta), max(z - c["zwf"], 0.0)
+    return a["M"] * cb + w["M"] - c["gamma_w"] * hf ** 3 / 6, a["F"] * cb + w["F"] - c["gamma_w"] * hf ** 2 / 2
 
 
 def _tensao(t, B, x):
@@ -23,30 +24,20 @@ def _tensao(t, B, x):
     return t["s_talao"] * max(1 - (B - x) / a, 0.0)
 
 
-def _esforcos_aba(c, comb, lado, carga):
-    """M e V na face da parede para a ponta ou o talão; carga = peso para baixo (kPa). M > 0 traciona a face de baixo.
-    A tensão é linear por trechos: integra com Simpson em cada trecho, o que é exato."""
-    L = c["ponta"] if lado == "ponta" else c["talao"]
-    if L <= 0 or comb["tensoes"] is None:
+def _esforcos_aba(md, comb, lado, carga, n=2000):
+    """M e V na face da parede para a ponta ou o talão. carga(x): peso para baixo (kPa). M > 0 traciona a face de baixo."""
+    B, t = md["B"], comb["tensoes"]
+    x0, x1 = (0.0, md["pe"][0]) if lado == "ponta" else (md["pe"][1], B)
+    L = x1 - x0
+    if L <= 1e-9 or t is None:
         return 0.0, 0.0
-    B, t = c["B"], comb["tensoes"]
-    corte = t["contato"] if t["s_ponta"] > 0 else B - t["contato"]
-    qb = {0.0, L}
-    d_corte = L - corte if lado == "ponta" else corte - (B - L)       # distância até a face
-    if not t["nucleo"] and 0 < d_corte < L:
-        qb.add(d_corte)
-    qb = sorted(qb)
-
-    def p(d):                                    # d: distância à face da parede
-        x = L - d if lado == "ponta" else B - L + d
-        u = comb["u_ponta"] + (comb["u_talao"] - comb["u_ponta"]) * x / B
-        return _tensao(t, B, x) + u - carga
     M = V = 0.0
-    for a, b in zip(qb, qb[1:]):
-        m = (a + b) / 2
-        for d, w in ((a + 1e-12, 1), (m, 4), (b - 1e-12, 1)):
-            V += p(d) * (b - a) * w / 6
-            M += p(d) * d * (b - a) * w / 6
+    for i in range(n):
+        x = x0 + (i + 0.5) * L / n
+        d = x1 - x if lado == "ponta" else x - x0
+        p = _tensao(t, B, x) + comb["u_ponta"] + (comb["u_talao"] - comb["u_ponta"]) * x / B - carga(x)
+        V += p * L / n
+        M += p * d * L / n
     return M, V
 
 
@@ -80,20 +71,36 @@ def secao(c, h, Mk, Vk):
             "ok": ductil and Vd <= Vrd1}
 
 
-def dimensionar(c, tras, frente, comb):
-    hs = c["H"] - c["hb"]
-    out = {"parede": secao(c, c["k2"], *_esforcos_parede(c, tras, hs))}
-    pp = c["gamma_conc"] * c["hb"]
-    z0 = c["H"] - c["hf"]
-    c_ponta = pp + frente.peso(0, max(c["hf"] - c["hb"], 0.0)) + c["gamma_w"] * max(z0 - c["zwf"], 0.0)
-    for lado in ("ponta", "talao"):
+def dimensionar(c, md, comb, Eav):
+    gc, gw, g = c["gamma_conc"], c["gamma_w"], c["muro"]
+    h, hs = md["pe"][1] - md["pe"][0], md["hs"]
+    out = {"parede": dict(secao(c, h, *_esforcos_parede(c, md, hs)), z=hs, face_tracionada="do lado da terra", nome="Parede, no pé")}
+    if g.get("h1", 0) > c["terreno_h"] and c["forma"] in (9, 10, 13, 14, 15):
+        out["parede_h1"] = dict(secao(c, g["k"], *_esforcos_parede(c, md, g["h1"])), z=g["h1"], face_tracionada="do lado da terra",
+                                nome="Parede, na mudança de seção")
+    if c["forma"] in (5, 6) and g["v3"] > 0:
+        p = md["parede"].peso(c["terreno_h"], g["h1"]) + c["q"] + gc * g["h2"]
+        out["console"] = dict(secao(c, g["h2"], p * g["v3"] ** 2 / 2, p * g["v3"]), face_tracionada="superior", nome="Console")
+    # ponta: terra e água da frente; talão: terra até o terreno, sobrecarga e a parcela vertical do empuxo no fim do talão
+    z0, fr = md["zt"] - c["hf"], c["camadas"][c["ff_solo"]]
+    v1, v2 = md["pe"][0], md["B"] - md["pe"][1]
+    za = md["zt"] - g["xx"]                                  # topo da sapata na ponta
+    sub = max(za - max(c["zwf"], z0), 0.0)
+    alt = max(za - z0, 0.0)
+    q_ponta = fr["gamma"] * (alt - sub) + fr["gamma_sat"] * sub + gw * max(min(za, z0) - c["zwf"], 0.0) + gc * (md["h_ponta"] + g["xx"]) / 2
+    zb = md["tras"][-2][1]
+    esp = md["zd"] - zb if c["forma"] == 16 else g["xx"]
+    for lado, L, alt_s in (("ponta", v1, md["h_ponta"]), ("talao", v2, md["h_talao"] if c["forma"] != 16 else g["xx"] + g["z1"])):
+        if L <= 1e-9:
+            continue
         esf = []
         for cb in comb:
-            carga = c_ponta if lado == "ponta" else pp + tras.peso(0, hs) + (c["q"] if cb["com_q"] else 0.0)
-            esf.append(_esforcos_aba(c, cb, lado, carga))
-        M = max((m for m, _ in esf), key=abs)
-        V = max((v for _, v in esf), key=abs)
-        out[lado] = secao(c, c["hb"], M, V)
-        out[lado]["face_tracionada"] = "inferior" if M > 0 else "superior"
-    out["parede"]["face_tracionada"] = "do lado da terra"
+            if lado == "ponta":
+                esf.append(_esforcos_aba(md, cb, lado, lambda x: q_ponta))
+            else:
+                qs = c["q"] if cb["com_q"] else 0.0
+                M, V = _esforcos_aba(md, cb, lado, lambda x: md["plano"].peso(md["cota"](x), zb) + qs + gc * esp)
+                esf.append((M - Eav * v2, V - Eav))
+        M, V = max((m for m, _ in esf), key=abs), max((v for _, v in esf), key=abs)
+        out[lado] = dict(secao(c, alt_s, M, V), face_tracionada="inferior" if M > 0 else "superior", nome="Ponta" if lado == "ponta" else "Talão")
     return out
