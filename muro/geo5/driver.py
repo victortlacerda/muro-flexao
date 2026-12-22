@@ -92,7 +92,7 @@ class Geo5:
         recuperação, e o GEO5 mostra 'Restoring files' na próxima vez que o usuário abrir."""
         if self.proc and self.proc.poll() is None:
             try:
-                for w in self.app.windows():           # fecha visualizadores e diálogos abertos
+                for w in self.janelas():           # fecha visualizadores e diálogos abertos
                     if w.is_visible() and w.class_name() not in (self.classe, "TApplication"):
                         try:
                             w.close()
@@ -117,7 +117,7 @@ class Geo5:
     def _fechar_avisos(self, msgbox=True):
         """Fecha mensagens que aparecem ao abrir. 'Restoring files' (cópias de recuperação): 'Postpone', que não
         apaga nada (podem ser arquivos do usuário). Outras mensagens: 'No'."""
-        for w in self.app.windows():
+        for w in self.janelas():
             try:
                 if w.is_visible() and "Restoring files" in w.window_text():
                     self._responder(w, ("Postpone", "&Postpone"))
@@ -139,8 +139,18 @@ class Geo5:
         return False
 
     # ------------------------------------------------------------------ teclado e diálogos
+    def janelas(self, **filtro):
+        """Janelas do GEO5. Se uma fecha durante a listagem, o pywinauto falha: lista de novo."""
+        for k in range(10):
+            try:
+                return self.app.windows(**filtro)
+            except Exception as e:  # noqa: BLE001
+                if k == 9 or type(e).__name__ not in ("InvalidWindowHandle", "error"):
+                    raise
+                time.sleep(0.3)
+
     def _modais(self):
-        return [(w.class_name(), w.window_text()) for w in self.app.windows()
+        return [(w.class_name(), w.window_text()) for w in self.janelas()
                 if w.is_visible() and w.handle != self.main.handle and w.class_name() != "TApplication"]
 
     def _restaurar(self):
@@ -148,7 +158,7 @@ class Geo5:
         try:
             import win32con
             import win32gui
-            for w in self.app.windows(visible_only=False):
+            for w in self.janelas(visible_only=False):
                 if w.class_name() == "TApplication" and win32gui.IsIconic(w.handle):
                     win32gui.ShowWindow(w.handle, win32con.SW_RESTORE)
                     time.sleep(1)
@@ -191,10 +201,10 @@ class Geo5:
 
     def _visivel(self, classe):
         try:
-            janelas = self.app.windows()
+            janelas = self.janelas()
         except Exception:  # noqa: BLE001   (janela fechou durante a listagem)
             time.sleep(0.3)
-            janelas = self.app.windows()
+            janelas = self.janelas()
         for w in janelas:
             try:
                 if w.class_name() == classe and w.is_visible():

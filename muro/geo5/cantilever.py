@@ -18,7 +18,7 @@ POS = {"k": (0, 0), "h": (0, 1), "h1": (0, 2), "h2": (0, 3), "xx": (0, 4), "z1":
 
 def _desbloquear(g):
     """Fecha um quadro aberto por engano (tecla perdida, janela minimizada) sem aceitar nada."""
-    for w in g.app.windows():
+    for w in g.janelas():
         if w.is_visible() and w.handle != g.main.handle and w.class_name() not in ("TApplication", "#32768", "SysShadow"):
             bs = {c.window_text().replace("&", ""): c for c in w.descendants() if c.class_name() == "TEnvButton"}
             b = bs.get("Cancel") or bs.get("Close") or bs.get("No")
@@ -167,7 +167,7 @@ def geometria(g, forma_n, v):
 def _dialogo(g, classe_ou_titulo, t=10):
     t0 = time.time()
     while time.time() - t0 < t:
-        for w in g.app.windows():
+        for w in g.janelas():
             if w.is_visible() and w.handle != g.main.handle and classe_ou_titulo in (w.class_name(), w.window_text()):
                 return w
         time.sleep(0.4)
