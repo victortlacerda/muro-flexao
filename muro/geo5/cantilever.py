@@ -194,7 +194,7 @@ def material(g, c, foto=lambda n: None):
 def _pontos(g, c):
     """Tabela da forma 11: o ponto (0; 0) já existe; os outros entram pela janela New point."""
     from ..formas import terreno as pts
-    novos = [p for i, p in enumerate(pts(11, c["terreno"])[0]) if i or p != (0.0, 0.0)]
+    novos = [p for i, p in enumerate(pts(c["terreno_tipo"], c["terreno"])[0]) if i or p != (0.0, 0.0)]
     [b for b in visiveis(sub(g, "Terrain"), "TEnvButton") if "Add" in b.window_text()][0].click()
     d = _dialogo(g, "TTLZ_Dlg_1ObecnyTeren")
     for x, z in novos:
@@ -213,6 +213,8 @@ def terreno(g, c):
     tipo, t = c["terreno_tipo"], c["terreno"]
     if tipo == 1 and not c["terreno_h"]:
         return
+    if tipo > 4 and tipo != 11 and not all(t.values()):
+        tipo = 11                                           # o GEO5 não aceita trecho de 0 m nas formas prontas: vai por pontos
     q = abrir(g, "terrain")
     forma(q, tipo - 1)
     cs = visiveis(sub(g, "Terrain"), "TEnvTextInputControl")

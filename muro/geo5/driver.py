@@ -266,7 +266,12 @@ class Geo5:
         GEO5 (o usuário estava digitando em outra janela), a tecla se perde: fecha o que abriu (Esc) e tenta de novo."""
         from pywinauto.keyboard import send_keys
         for k in range(tentativas):
-            self._teclas(seq, abriu=abriu if len(seq) > 1 else None)
+            try:
+                self._teclas(seq, abriu=abriu if len(seq) > 1 else None)
+            except ErroGeo5:
+                if abriu():                       # o quadro pedido abriu com atraso e é ele que bloqueia a janela
+                    return True
+                raise
             t0 = time.time()
             while time.time() - t0 < espera:
                 if abriu():
