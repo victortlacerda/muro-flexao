@@ -25,6 +25,24 @@ def cunha(c, md, delta, n=900, m=400):
         if cs > 0: melhor = max(melhor, W * math.sin(th - f) / cs)
     return melhor
 
+def inclinado(c, md, n=600, m=3000):
+    """Empuxo horizontal no plano de 45° + φ/2 do talão para o lado do muro, por integração numérica das áreas."""
+    s = c["camadas"][0]; f, g = math.radians(s["phi"]), s["gamma"]; a = math.pi / 4 + f / 2
+    def peso(ang, lado):
+        dx, A, x = 12 * (md["zd"] - md["zs"]) / m, 0.0, 0.0
+        while True:
+            xm = x + dx / 2; X = md["B"] + lado * xm
+            h = md["zd"] - xm * math.tan(ang) - (md["cota"](X) if X > md["xs"] else c["terreno_h"])
+            if h <= 0: return g * A + c["q"] * x
+            A += h * dx; x += dx
+            if x > 60: return None
+    We, best = peso(a, -1), 0.0
+    for i in range(1, n):
+        th = f + (math.pi / 2 - f) * i / n; W = peso(th, 1)
+        if W is not None: best = max(best, (W + We) * math.tan(th - f) / (1 + math.tan(a) * math.tan(th - f)))
+    return best
+
+
 if __name__ == "__main__":
     solo = [{"nome": "A", "espessura": 30, "gamma": 18, "gamma_sat": 20, "phi": 30, "c": 0, "E": 30, "nu": .3}]
     casos = [(1, {}), (2, {"s": 3}), (2, {"s": 2})]
@@ -41,6 +59,6 @@ if __name__ == "__main__":
             d = dict(base, camadas=solo, q=q, terreno_tipo=tt, terreno=t, ff_tipo="nao")
             try: c = normalizar(d); r = calcular(c)
             except ErroCaso as e: print(tt, t, "ERRO", str(e)[:70]); break
-            md = modelo(c); w = cunha(c, md, md["beta"], 120)
+            md = modelo(c); w = max(cunha(c, md, md["beta"], 120), inclinado(c, md, 120) / math.cos(md["beta"]) if md["plano"].quebrado else 0)
             ruins += not .985 < r["Ea"] / w < 1.03; print(f"{'<<<' if r['Ea'] < .98 * w else '   '} {tt} {t} q={q} beta={r['beta']:.1f} manual={r['Ea']:.1f} cunha={w:.1f} razao={r['Ea'] / w:.2f}")
     print("fora da faixa:", ruins); sys.exit(bool(ruins))

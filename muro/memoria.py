@@ -79,7 +79,8 @@ def html(c, r, geo5=None):
     if r["quebrado"]:
         d.p("O terreno atrás do muro é quebrado. O empuxo é o da maior cunha plana sobre o terreno real, testada em todas as inclinações θ, "
             f"com o φ e o c da camada de cada profundidade. A força age inclinada de δ = {br(r['beta'], 1)}°, a maior inclinação média do terreno "
-            "entre uma e duas alturas do plano para trás. A tensão média de cada trecho é a variação do empuxo dividida pela altura do trecho.")
+            "entre uma e duas alturas do plano para trás. Também é testado o plano inclinado de 45° + φ/2 que sobe do talão para o lado do muro, "
+            "com atrito φ nele e a terra entre os dois planos presa ao muro. Vale o maior empuxo. A tensão média de cada trecho é a variação do empuxo dividida pela altura do trecho.")
         d.eq("P(z) = máx [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)", "σ'a = ΔP/Δz ≥ 0", "u = γw·(z − zw)")
         d.p("Se a parede é dimensionada em repouso, a tensão ativa da cunha sem coesão é multiplicada por K0/Ka.")
     else:
@@ -107,8 +108,14 @@ def html(c, r, geo5=None):
                     f"N = V·cos α + H·sen α = {br(cb['N'])} kN/m;  T = H·cos α − V·sen α = {br(cb['T'])} kN/m"]
         else:
             eqs += [f"N = V = {br(cb['N'])} kN/m;  T = H = {br(cb['T'])} kN/m"]
+        hz, plano_h = cb["horizontal"], []
+        if hz:
+            plano_h = ["O FS acima é o do plano inclinado até o fundo do dente. No plano horizontal da base, com o solo da frente até o fundo do dente:",
+                       f"FS = (V·tan δ + a·B' + S_frente) / H = {br(hz['H_res'])} / {br(hz['T'])} = {br(hz['FS'])}",
+                       f"FS deslizamento adotado, o menor dos dois = {br(cb['FS']['deslizamento'])}"]
         eqs += [f"H_res = N·tan δ + a·B' + S_frente = {br(cb['R_atrito'])} + {br(cb['R_adesao'])} + {br(cb['R_frente'])} = {br(cb['H_res'])} kN/m",
-                f"FS deslizamento = H_res / T = {br(cb['H_res'])} / {br(max(cb['T'], 0))} = {br(cb['FS']['deslizamento'])}",
+                f"FS deslizamento = H_res / T = {br(cb['H_res'])} / {br(max(cb['T'], 0))} = {br(cb['FS_plano_base'])}",
+                *plano_h,
                 f"e = {br(cb['e'], 3)} m;  |e|/B = {br(abs(cb['e']) / L, 3)}   (GEO5, configuração Brasil: até 0,333)",
                 f"σ = N / (B − 2|e|) = {br(cb['sigma'], 1)} kPa;  FS da base = R / σ = {br(cb['R'], 1)} / {br(cb['sigma'], 1)} = {br(cb['FS']['base'])}"]
         d.eq(*eqs)
@@ -127,6 +134,8 @@ def html(c, r, geo5=None):
     d.h("7 Dimensionamento do concreto (NBR 6118)")
     d.p(f"Os esforços são calculados na face de cada engaste. A parede recebe o empuxo {'em repouso' if c['empuxo_parede'] == 'repouso' else 'ativo'} e a água. "
         "A ponta e o talão recebem a tensão de contato menos o peso próprio e a carga de cima.")
+    d.p("O nó tem de ficar em equilíbrio: o momento da parede é a soma dos momentos da ponta e do talão. Se a parede tem mais, os dois são aumentados "
+        "em proporção até a soma fechar; se tem menos, a parede recebe a soma.")
     d.eq("Md = γf·Mk", "As = Md / [fyd·(d − 0,4x)], com x/d ≤ 0,45", "As mín: momento 0,8·W0·fctk,sup e taxa mínima de 0,15%", "VRd1 = 0,25·fctd·k·(1,2 + 40ρ)·b·d, com k = 1,6 − d ≥ 1")
     S = r["concreto"]
     d.tab("Flexão", ("Seção", "Md (kN·m/m)", "d (m)", "x/d", "As calc. (cm²/m)", "As mín. (cm²/m)", "As adotada (cm²/m)", "Face tracionada", "Situação"),
@@ -142,7 +151,13 @@ def html(c, r, geo5=None):
     else:
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
             "A comparação é com a situação de sobrecarga em todo o terreno. O GEO5 desconta do empuxo a resistência do solo da frente; o cálculo manual "
-            "a soma ao lado resistente. No dimensionamento, o GEO5 não majora o momento da parede e usa 1,4 na ponta e no talão, e a tabela segue isso.")
+            "a soma ao lado resistente. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
+        if c["zw"] < c["geo"]["zd"]:
+            d.p("Com água atrás do muro, o GEO5 usa o peso submerso da terra sobre o talão e ainda desconta a subpressão, sem somar o peso da água "
+                "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores.")
+        if r["quebrado"]:
+            d.p("Com terreno quebrado, o GEO5 usa só o plano inclinado. O cálculo manual fica com o maior empuxo entre esse plano e o vertical, "
+                "e pode sair mais desfavorável.")
         if c["forma"] in (5, 6):
             d.p("No muro com console, o GEO5 aplica o empuxo deslocado do comprimento v3 para a frente do plano da cunha. Por isso o momento resistente dele sai menor.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),

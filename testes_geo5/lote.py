@@ -1,5 +1,5 @@
 """Vários casos no Cantilever Wall: cálculo manual contra GEO5. Uso: python testes_geo5/lote.py <pasta> [nomes]"""
-import json, warnings, sys, traceback
+import json, sys, time, traceback, warnings
 from pathlib import Path
 AQ = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQ.parent)]
@@ -22,7 +22,9 @@ CASOS = {
     "degrau": dict(terreno_tipo=9, terreno=dict(x1=3.5, z1=1), camadas=um, ff_solo="Areia"),
     "dente": m(1), "console": m(6), "misula": m(14), "forma16": m(16), "em_L": m(15), "recuado": m(4), "degrau_tardoz": m(10),
 }
-for nome in sys.argv[2:] or CASOS:
+for i, nome in enumerate(sys.argv[2:] or CASOS):
+    if i:
+        time.sleep(75)                     # a trava já está solta: deixa os outros apps entrarem
     try:
         p = S / nome; p.mkdir(parents=True, exist_ok=True)
         c = normalizar({**json.loads(json.dumps(B)), **CASOS[nome], "nome": nome})
@@ -35,5 +37,5 @@ for nome in sys.argv[2:] or CASOS:
             dif = (l["manual"] / l["geo5"] - 1) * 100 if l["geo5"] else 0
             print(f"  {l['nome']:52s}{l['manual']:9.3f}{l['geo5']:9.3f}{dif:7.1f}%")
     except Exception as e:
-        print(f"\n== {nome} FALHOU: {e}"); traceback.print_exc(limit=-2, file=sys.stdout)
+        print(f"\n== {nome} FALHOU: {e}"); traceback.print_exc(limit=-7, file=sys.stdout)
 print("FIM")

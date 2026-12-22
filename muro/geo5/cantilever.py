@@ -403,15 +403,14 @@ def conferir_entrada(c, x):
 def comparar(r, x, R):
     """Grandezas lado a lado. A sobrecarga do GEO5 é a de todo o terreno, então vale a última situação do manual."""
     m = r["combinacoes"][-1]
-    emp = m["Hs"]
+    emp = m["horizontal"]["T"] if m["horizontal"] else m["Hs"]      # com dente, o GEO5 usa o plano horizontal da base
     pares = [("Empuxo horizontal, sem o solo da frente (kN/m)", emp, x["H"]), ("Força normal na base (kN/m)", m["N"], x["N"]),
              ("Momento resistente (kN·m/m)", m["M_res"], x["Mres"]), ("Momento de tombamento (kN·m/m)", m["M_tomb"], x["Movr"]),
              ("FS ao tombamento", m["FS"]["tombamento"], x["FS_tomb"]), ("FS ao deslizamento", m["FS"]["deslizamento"], x["FS_desl"]),
              ("Excentricidade e/B", abs(m["e"]) / m["L"], abs(x["e"])), ("Tensão na base σ (kPa)", m["sigma"], x["sigma"]),
              ("FS da base, com o mesmo R", R / m["sigma"], x["FS_base"])]
-    # o GEO5 mostra o momento da parede sem majorar e os da ponta e do talão já com 1,4
-    for k, rot, div in (("parede", "Momento característico na parede (kN·m/m)", True), ("ponta", "Momento de cálculo na ponta (kN·m/m)", False),
-                        ("talao", "Momento de cálculo no talão (kN·m/m)", False)):
+    for k, rot in (("parede", "Momento característico na parede (kN·m/m)"), ("ponta", "Momento característico na ponta (kN·m/m)"),
+                   ("talao", "Momento característico no talão (kN·m/m)")):
         if k in r["concreto"] and x["concreto"].get(k, {}).get("M") is not None:
-            pares.append((rot, r["concreto"][k]["Mk"] * (1.0 if div else 1.4), x["concreto"][k]["M"]))
+            pares.append((rot, r["concreto"][k]["Mk"], x["concreto"][k]["M"]))
     return [{"nome": n, "manual": abs(a), "geo5": b} for n, a, b in pares]

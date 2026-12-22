@@ -100,4 +100,14 @@ def dimensionar(c, md, comb, Eav):
                 esf.append((M - Eav * v2, V - Eav))
         M, V = max((m for m, _ in esf), key=abs), max((v for _, v in esf), key=abs)
         out[lado] = dict(secao(c, alt_s, M, V), face_tracionada="inferior" if M > 0 else "superior", nome="Ponta" if lado == "ponta" else "Talão")
+    # equilíbrio do nó: o momento da parede é a soma dos da ponta e do talão (o GEO5 faz o mesmo ajuste)
+    pa, no = out["parede"], {k: s for k, s in out.items() if k in ("ponta", "talao") and (s["Mk"] > 0) == (k == "ponta")}
+    soma = sum(abs(s["Mk"]) for s in no.values())
+    if soma > 1e-9 and abs(pa["Mk"]) > soma:
+        for s in no.values():
+            M0 = s["Mk"]
+            s.update(secao(c, s["h"], M0 * abs(pa["Mk"]) / soma, s["Vk"]), Mk0=M0)
+    elif soma > abs(pa["Mk"]):
+        M0 = pa["Mk"]
+        pa.update(secao(c, pa["h"], math.copysign(soma, M0), pa["Vk"]), Mk0=M0)
     return out

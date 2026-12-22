@@ -48,10 +48,10 @@ class Perfil:
     """Coluna de solo abaixo da superfície z0 (cota absoluta). beta: inclinação do terreno e do empuxo.
     quebrado: (pontos com x = 0 na coluna, inclinação final) se o terreno atrás não for um plano só."""
 
-    def __init__(self, camadas, q, z0, zw, gw, beta=0.0, quebrado=None):
+    def __init__(self, camadas, q, z0, zw, gw, beta=0.0, quebrado=None, esq=None):
         if quebrado:                                         # δ do plano não passa do menor φ
             beta = min(beta, *(math.radians(cm["phi"]) for cm in camadas))
-        self.quebrado, self._tr = quebrado, {}
+        self.quebrado, self.esq, self._tr = quebrado, esq, {}
         self.q, self.z0, self.zw, self.gw, self.beta = q, z0, zw, gw, beta
         self.cams, z, cb = [], 0.0, math.cos(beta)
         for i, cm in enumerate(camadas):
@@ -120,7 +120,7 @@ class Perfil:
         for c in self.cams:
             corte = min(max(self.zw, c["z0"]), c["z1"])
             faixas += [(c["z0"], corte, c["gamma"]), (corte, c["z1"], c["gamma_sat"] - self.gw)]
-        cu = Cunha([f for f in faixas if f[1] > f[0]], self.q, self.quebrado[0], self.quebrado[1], self.beta)
+        cu = Cunha([f for f in faixas if f[1] > f[0]], self.q, self.quebrado[0], self.quebrado[1], self.beta, self.esq)
         zs = sorted({self.z0, z1} | {c["z1"] for c in self.cams if self.z0 < c["z1"] < z1} | ({self.zw} if self.z0 < self.zw < z1 else set()))
         out = []
         for a, b in zip(zs, zs[1:]):
@@ -191,7 +191,7 @@ def modelo(c):
         return beta_eq(cota, x, H), (r, m)
     beta, qb = atras(B, zs, g["zd"] - zs)
     beta_p, qb_p = atras(xs, ht, g["hs"] - ht)
-    plano = Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta, qb)
+    plano = Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta, qb, [(B - x, z) for x, z in ter[::-1]])
     return dict(g, xs=xs, zs=zs, cota=cota, ter=ter, solo=solo, beta=plano.beta, pts_terreno=pts, m_terreno=m, plano=plano,
                 parede=Perfil(c["camadas"], c["q"], ht, c["zw"], c["gamma_w"], beta_p, qb_p))
 
@@ -256,10 +256,19 @@ def _verificar(c, md, V, emp, com_q):
     R = c["R_base"] if c["R_base"] is not None else cap["R"]
     sig = N / contato if contato > 0 and N > 0 else math.inf
     Mres = Mr + emp["agua_frente"]["M"] + emp["frente"]["M"]
+    # com dente, o muro também pode deslizar no plano horizontal da base, com o solo da frente até o fundo do dente
+    hor = None
+    if len(md["base"]) > 2:
+        eh = emp["horizontal"]
+        Th, Rh = eh["T"], max(P, 0.0) * math.tan(math.radians(c["delta_base"])) + c["a_base"] * min(contato, B) + eh["frente"]
+        hor = {"T": Th, "R_frente": eh["frente"], "H_res": Rh, "FS": Rh / Th if Th > EPS else math.inf}
     fs = {"tombamento": Mres / Mt if Mt > EPS else math.inf, "deslizamento": (Rat + Rad + Ep) / T if T > EPS else math.inf,
           "base": R / sig if sig > 0 else 0.0}
+    fs_inc = fs["deslizamento"]
+    if hor:
+        fs["deslizamento"] = min(fs_inc, hor["FS"])
     lim = {"tombamento": c["FS_tomb"], "deslizamento": c["FS_desl"], "base": c["FS_base"]}
-    return {"com_q": com_q, "W": W, "U": U, "V": P, "Hs": Hs, "alfa": math.degrees(al), "L": L, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt,
+    return {"horizontal": hor, "FS_plano_base": fs_inc, "com_q": com_q, "W": W, "U": U, "V": P, "Hs": Hs, "alfa": math.degrees(al), "L": L, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt,
             "R_atrito": Rat, "R_adesao": Rad, "R_frente": Ep, "H_res": Rat + Rad + Ep, "e": e, "sigma": sig, "R": R, "capacidade": cap,
             "tensoes": _sapata(P, B / 2 - s * math.cos(al), B) if P > 0 else None, "FS": fs, "ok": {k: fs[k] >= lim[k] for k in fs},
             "u_talao": ut, "u_ponta": up}
@@ -307,21 +316,25 @@ def calcular(c):
         V.append({"id": "q", "nome": "Sobrecarga sobre a terra do talão", "F": c["q"] * (B - md["xs"]), "x": (B + md["xs"]) / 2})
     for v in V:
         v["M"] = v["F"] * v["x"]
-    frente = {"F": 0.0, "M": 0.0, "y": 0.0}
+    frente, frente_d = {"F": 0.0, "M": 0.0, "y": 0.0}, 0.0
     if c["hf"] > 0:
         s = dict(c["camadas"][c["ff_solo"]], espessura=1e9)
         pf = Perfil([s], 0.0, z0, c["zwf"], gw)
         if c["zwf"] < z0:                                    # lâmina d'água livre não pesa no esqueleto do solo
             pf.zw = z0
         frente = resultante(pf.trechos(c["ff_tipo"], zt), zt)
+        frente_d = resultante(pf.trechos(c["ff_tipo"], zd), zt)["F"]
     hw = max(zt - c["zwf"], 0.0)
     emp = {"ativo": {"F": ea["F"] * cb, "M": ea["M"] * cb, "y": ea["y"]}, "agua": resultante(md["plano"].trechos_agua(zd), zt),
            "agua_frente": {"F": gw * hw ** 2 / 2, "M": gw * hw ** 3 / 6, "y": hw / 3}, "frente": frente}
+    # plano horizontal da base (muro com dente): empuxos até a base
+    emp["horizontal"] = {"frente": frente_d, "T": resultante(md["plano"].trechos("ativo", zt), zt)["F"] * cb
+                         + resultante(md["plano"].trechos_agua(zt), zt)["F"] - gw * hw ** 2 / 2}
     # duas situações: sobrecarga só atrás do talão (a pior para tombar e deslizar) e em todo o terreno
     comb = [_verificar(c, md, V, emp, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
     pior = {k: min(x["FS"][k] for x in comb) for k in ("tombamento", "deslizamento", "base")}
     from .concreto import dimensionar
-    r = {"verticais": V, "empuxos": emp, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "quebrado": bool(md["plano"].quebrado), "combinacoes": comb, "FS": pior,
+    r = {"verticais": V, "empuxos": {k: v for k, v in emp.items() if k != "horizontal"}, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "quebrado": bool(md["plano"].quebrado), "combinacoes": comb, "FS": pior,
          "ok": {k: all(x["ok"][k] for x in comb) for k in pior},
          "coef": [{k: cm[k] for k in ("nome", "phi", "c", "Ka", "K0", "Kp")} for cm in md["plano"].cams],
          "diagramas": {"ativo": tr, "agua": md["plano"].trechos_agua(zd)}}

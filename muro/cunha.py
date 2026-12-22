@@ -3,6 +3,8 @@
 Na profundidade z, com φ e c da camada em que z está:
     P(z) = máx em θ de [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)
 W: peso efetivo da cunha entre o plano vertical, a reta inclinada de θ e o terreno, mais a sobrecarga; L: comprimento da reta.
+Com o terreno à esquerda do plano (esq), testa também o plano inclinado de 45° + φ/2 do talão para o lado do muro, com
+atrito φ e coesão nele e a terra entre os dois planos presa ao muro, que é o modelo do GEO5. Vale o maior empuxo.
 A tensão média de um trecho é ΔP/Δz. Com terreno horizontal e δ = 0, dá exatamente Rankine: Ka·σ'v − 2c·√Ka.
 """
 from __future__ import annotations
@@ -11,12 +13,13 @@ import math
 
 
 class Cunha:
-    def __init__(self, faixas, q, terreno, m, delta):
+    def __init__(self, faixas, q, terreno, m, delta, esq=None):
         """faixas: [(z0, z1, γ efetivo)]; terreno: [(x, z)] com x = 0 no plano; m: dz/dx depois do último ponto."""
         self.q, self.delta = q, delta
         x, z = terreno[-1]
         self.ter = list(terreno) + [(x + 1e4, z + m * 1e4)]
-        zr = min(p[1] for p in self.ter) - 1.0
+        self.esq = esq and list(esq) + [(esq[-1][0] + 1e4, esq[-1][1])]
+        zr = min(p[1] for p in self.ter + (self.esq or [])) - 1.0
         self.nos, S, G, a = [], 0.0, 0.0, zr
         for _, z1, g in faixas:
             if z1 <= a:
@@ -37,10 +40,11 @@ class Cunha:
         h = z - n[0]
         return n[1] + n[3] * h, n[2] + n[1] * h + n[3] * h * h / 2
 
-    def P(self, z, t, tg, f, c):
-        x0, z0 = self.ter[0]
+    def _W(self, ter, z, tg):
+        """(peso com sobrecarga, x de saída) entre a vertical, a reta de tangente tg e o terreno."""
+        x0, z0 = ter[0]
         Wt, G0 = 0.0, self._SG(z)[1]                       # Wt: ∫S ao longo do terreno
-        for x1, z1 in self.ter[1:]:
+        for x1, z1 in ter[1:]:
             f1 = z - x1 * tg - z1
             sai = f1 <= 0
             if sai:
@@ -56,10 +60,23 @@ class Cunha:
                     Wt += (self._SG(z1)[1] - Ga) * dx / (z1 - z0)
             if sai:
                 ze = z - x1 * tg
-                W = (G0 - self._SG(ze)[1]) / tg - Wt + self.q * x1
-                return (W * math.sin(t - f) - c * x1 / math.cos(t) * math.cos(f)) / math.cos(t - f - self.delta)
+                return (G0 - self._SG(ze)[1]) / tg - Wt + self.q * x1, x1
             x0, z0 = x1, z1
-        return -math.inf                                   # a reta não sai do terreno (talude mais íngreme que θ)
+        return None                                        # a reta não sai do terreno (talude mais íngreme que θ)
+
+    def P(self, z, t, tg, f, c, lado=None):
+        d = self._W(self.ter, z, tg)
+        if d is None:
+            return -math.inf
+        W, x1 = d
+        P = (W * math.sin(t - f) - c * x1 / math.cos(t) * math.cos(f)) / math.cos(t - f - self.delta)
+        if lado:                                           # plano inclinado: equilíbrio da cunha inteira
+            We, xe = lado
+            a, tt = math.pi / 4 + f / 2, math.tan(t - f)
+            i = a                                          # a força no plano faz 90° − α + φ = 45° + φ/2 com a horizontal
+            coes = c * xe * (math.tan(i) + math.tan(a)) * tt + c * x1 * (1 + tg * tt)
+            P = max(P, ((W + We) * tt - coes) / (1 + math.tan(i) * tt) / math.cos(self.delta))
+        return P
 
     def maxima(self, z, f, c, n=90):
         """(P, θ) da cunha crítica com o vértice na profundidade z."""
@@ -67,7 +84,8 @@ class Cunha:
             return 0.0, math.pi / 4 + f / 2
         fim = min(math.pi / 2, math.pi / 2 + f + self.delta) - 1e-4
         ini = max(f + 1e-4, 0.02)
-        F = lambda t: self.P(z, t, math.tan(t), f, c)
+        lado = self._W(self.esq, z, math.tan(math.pi / 4 + f / 2)) if self.esq else None
+        F = lambda t: self.P(z, t, math.tan(t), f, c, lado)
         quebras = [math.atan2(z - b, a) for a, b in self.ter[1:-1] if a > 0]
         ts = sorted([ini + (fim - ini) * i / n for i in range(n + 1)] + [q for q in quebras if ini < q < fim])
         vs = [F(t) for t in ts]

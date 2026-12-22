@@ -1,0 +1,185 @@
+{
+ "pontos": [
+  [
+   0.0,
+   0.0
+  ],
+  [
+   0.2,
+   3.6
+  ],
+  [
+   2.5,
+   3.6
+  ],
+  [
+   2.5,
+   4.0
+  ],
+  [
+   -0.9,
+   4.0
+  ],
+  [
+   -0.9,
+   3.6
+  ],
+  [
+   -0.2,
+   3.6
+  ],
+  [
+   -0.2,
+   0.0
+  ]
+ ],
+ "solos": [
+  "Areia"
+ ],
+ "forcas": [
+  {
+   "nome": "Weight - wall",
+   "Fx": 0.0,
+   "z": -1.0,
+   "Fz": 61.0,
+   "x": 1.33
+  },
+  {
+   "nome": "Weight - soil",
+   "Fx": 0.0,
+   "z": -0.6,
+   "Fz": 5.04,
+   "x": 0.35
+  },
+  {
+   "nome": "FF resistance",
+   "Fx": -2.7,
+   "z": -0.27,
+   "Fz": 0.01,
+   "x": -0.35
+  },
+  {
+   "nome": "Weight - earth wedge",
+   "Fx": 0.0,
+   "z": -1.94,
+   "Fz": 103.69,
+   "x": 1.87
+  },
+  {
+   "nome": "Active pressure",
+   "Fx": 58.09,
+   "z": -1.34,
+   "Fz": 70.26,
+   "x": 2.87
+  },
+  {
+   "nome": "q",
+   "Fx": 15.14,
+   "z": -2.17,
+   "Fz": 20.59,
+   "x": 2.54
+  },
+  {
+   "nome": "q",
+   "Fx": 0.0,
+   "z": -4.0,
+   "Fz": 9.0,
+   "x": 1.35
+  }
+ ],
+ "Mres": 541.98,
+ "Movr": 110.06,
+ "Hres": 105.11,
+ "Hact": 70.52,
+ "FS_tomb": 4.92,
+ "FS_desl": 1.49,
+ "FS_base": 3.98,
+ "N": 269.59,
+ "e": 0.029,
+ "sigma": 84.14,
+ "H": 73.23,
+ "concreto": {
+  "parede": {
+   "M": 97.71,
+   "As": 6.407
+  },
+  "ponta": {
+   "M": 20.72,
+   "As": 5.4
+  },
+  "talao": {
+   "M": 76.99,
+   "As": 5.4
+  }
+ },
+ "fck": 25.0,
+ "fyk": 500.0,
+ "fotos": {
+  "frente": "geo5_frente.png",
+  "verificacao": "geo5_verificacao.png"
+ },
+ "pasta": "C:\\Users\\User\\muro-flexao\\testes_geo5\\lote3\\sobe_desce",
+ "R": 335.14417676971186,
+ "comparacao": [
+  {
+   "nome": "Empuxo horizontal, sem o solo da frente (kN/m)",
+   "manual": 82.03599538306669,
+   "geo5": 73.23
+  },
+  {
+   "nome": "Força normal na base (kN/m)",
+   "manual": 251.05999999999997,
+   "geo5": 269.59
+  },
+  {
+   "nome": "Momento resistente (kN·m/m)",
+   "manual": 492.97204401013767,
+   "geo5": 541.98
+  },
+  {
+   "nome": "Momento de tombamento (kN·m/m)",
+   "manual": 142.8149193044168,
+   "geo5": 110.06
+  },
+  {
+   "nome": "FS ao tombamento",
+   "manual": 3.4518245461410393,
+   "geo5": 4.92
+  },
+  {
+   "nome": "FS ao deslizamento",
+   "manual": 1.226191847682714,
+   "geo5": 1.49
+  },
+  {
+   "nome": "Excentricidade e/B",
+   "manual": 0.09063561007729205,
+   "geo5": 0.029
+  },
+  {
+   "nome": "Tensão na base σ (kPa)",
+   "manual": 90.19003397502429,
+   "geo5": 84.14
+  },
+  {
+   "nome": "FS da base, com o mesmo R",
+   "manual": 3.715977941227088,
+   "geo5": 3.98
+  },
+  {
+   "nome": "Momento característico na parede (kN·m/m)",
+   "manual": 89.35186987659294,
+   "geo5": 97.71
+  },
+  {
+   "nome": "Momento de cálculo na ponta (kN·m/m)",
+   "manual": 33.78050259436711,
+   "geo5": 20.72
+  },
+  {
+   "nome": "Momento de cálculo no talão (kN·m/m)",
+   "manual": 136.6770682076335,
+   "geo5": 76.99
+  }
+ ]
+}
