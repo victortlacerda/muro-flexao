@@ -17,8 +17,17 @@ Uso:
 
 - A terra entre o tardoz e o plano vertical do fim do talão trabalha com o muro.
 - Empuxo ativo nesse plano: Rankine com terreno horizontal ou de inclinação única; com terreno quebrado, a maior cunha
-  plana sobre o terreno real (`muro/cunha.py`), comparada com uma busca independente em `testes/cunha.py`.
+  plana sobre o terreno real ou o plano inclinado do talão ao muro, o que der mais (`muro/cunha.py`), comparada com uma busca independente em `testes/cunha.py`.
 - Base com dente ou inclinada: a base de cálculo vai da ponta ao ponto mais fundo no fim do talão.
 - Com sobrecarga, são verificadas duas situações (só atrás do talão e em todo o terreno); vale o menor FS.
 - Capacidade de carga por Vesić, ou informada pelo usuário.
 - Não verifica fissuração, ancoragem, armadura secundária, dimensionamento do dente nem estabilidade global.
+
+## Conferência com o GEO5
+Os casos estão em `testes_geo5/lote.py`. `testes_geo5/recomparar.py <pasta>` refaz as comparações com os relatórios guardados, sem abrir o GEO5.
+
+Diferenças de método, também explicadas na memória:
+- **Água atrás do muro:** o GEO5 usa o peso submerso da terra sobre o talão, desconta a subpressão e não soma o peso da água sobre o talão. Os FS dele saem menores.
+- **Muro com console:** o GEO5 aplica o empuxo deslocado de v3 para a frente.
+- **Terreno quebrado:** o GEO5 usa só o plano inclinado; o cálculo manual fica com o maior empuxo.
+- **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente.
