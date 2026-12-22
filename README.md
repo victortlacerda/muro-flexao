@@ -33,3 +33,4 @@ Diferenças de método, também explicadas na memória:
 - **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente.
 - **Terreno com trecho de 0 m:** o GEO5 não aceita nas formas prontas; o app usa a tabela de pontos (forma 11).
 - **Repouso com terreno quebrado:** tensão ativa da cunha vezes K0/Ka, os dois com a inclinação β.
+- **Terreno que desce atrás do muro:** a terra mais alta sobre o talão entra no empuxo, e a parcela vertical para cima é descontada do peso.

@@ -80,3 +80,9 @@ for z in (1.0, 2.5, 3.2, 3.9):
 a = calcular(caso(camadas=um, terreno_tipo=2, terreno={"s": 3})); b = calcular(caso(camadas=um, terreno_tipo=3, terreno={"s": 3, "d": 60}))
 perto(a["Ea"], b["Ea"], 1e-3); perto(a["empuxos"]["ativo"]["y"], b["empuxos"]["ativo"]["y"], .01)
 print("cunha: confere com Rankine")
+# terreno que desce sobre o talão: a terra mais alta empurra, e a parcela vertical para cima tira peso
+_u = [{"nome": "A", "espessura": 20, "gamma": 18, "gamma_sat": 20, "phi": 32, "c": 0, "E": 30, "nu": .3}]
+_f = lambda **k: calcular(normalizar({**json.loads((Path(__file__).resolve().parent.parent / "exemplos/exemplo_4m.json").read_text(encoding="utf-8")), "camadas": _u, "ff_solo": "A", **k}))
+_d = _f(terreno_tipo=8, terreno=dict(x1=1, x2=1.5, z1=.75)); _p = _f(terreno_h=.75, hf=.8)
+assert _d["Ea"] > _p["Ea"] * 1.05 and any(v["F"] < 0 for v in _d["verticais"]), "terreno que desce sobre o talão"
+print("terreno que desce: confere")

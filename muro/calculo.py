@@ -112,16 +112,26 @@ class Perfil:
                 out.append((a, max(sa, 0), b, max(sb, 0)))
         return out
 
+    def _cunha(self):
+        faixas = []
+        for c in self.cams:
+            corte = min(max(self.zw, c["z0"]), c["z1"])
+            faixas += [(c["z0"], corte, c["gamma"]), (corte, c["z1"], c["gamma_sat"] - self.gw)]
+        return Cunha([f for f in faixas if f[1] > f[0]], self.q, self.quebrado[0], self.quebrado[1], self.beta, self.esq)
+
+    def subida(self, z):
+        """tan δ negativo do empuxo no plano, com o terreno descendo atrás do muro (0 nos outros casos)."""
+        if not self.quebrado:
+            return 0.0
+        cam = self.camada(z - EPS)
+        return self._cunha().subida(z, math.radians(cam["phi"]), cam["c"])
+
     def _trechos_cunha(self, tipo, z1, n=10):
         """Terreno quebrado. Repouso: a tensão ativa da cunha sem coesão vezes K0/Ka, os dois com o β do plano.
         Com terreno de inclinação única dá K0·(1 + sen β)·σ'v, a mesma regra do terreno que não é quebrado."""
         if (tipo, z1) in self._tr:
             return self._tr[tipo, z1]
-        faixas = []
-        for c in self.cams:
-            corte = min(max(self.zw, c["z0"]), c["z1"])
-            faixas += [(c["z0"], corte, c["gamma"]), (corte, c["z1"], c["gamma_sat"] - self.gw)]
-        cu = Cunha([f for f in faixas if f[1] > f[0]], self.q, self.quebrado[0], self.quebrado[1], self.beta, self.esq)
+        cu = self._cunha()
         zs = sorted({self.z0, z1} | {c["z1"] for c in self.cams if self.z0 < c["z1"] < z1} | ({self.zw} if self.z0 < self.zw < z1 else set()))
         out = []
         for a, b in zip(zs, zs[1:]):
@@ -191,6 +201,8 @@ def modelo(c):
             return 0.0, None
         return beta_eq(cota, x, H), (r, m)
     beta, qb = atras(B, zs, g["zd"] - zs)
+    if qb is None and beta >= -EPS and abs(m) < EPS and any(z < zs - EPS for _, z in ter):
+        qb = ([(0.0, zs)], 0.0)                              # plano atrás do talão, mas a terra sobre o talão é mais alta: ela também empurra
     beta_p, qb_p = atras(xs, ht, g["hs"] - ht)
     plano = Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta, qb, [(B - x, z) for x, z in ter[::-1]])
     return dict(g, xs=xs, zs=zs, cota=cota, ter=ter, solo=solo, beta=plano.beta, pts_terreno=pts, m_terreno=m, plano=plano,
@@ -313,6 +325,9 @@ def calcular(c):
     cb, sb = math.cos(md["beta"]), math.sin(md["beta"])
     if sb > EPS:
         V.append({"id": "eav", "nome": "Parcela vertical do empuxo ativo", "F": ea["F"] * sb, "x": B})
+    sobe = ea["F"] * cb * md["plano"].subida(zd) if sb <= EPS else 0.0
+    if sobe < -EPS:
+        V.append({"id": "eav", "nome": "Parcela vertical do empuxo (para cima)", "F": sobe, "x": B})
     if c["q"] > 0:
         V.append({"id": "q", "nome": "Sobrecarga sobre a terra do talão", "F": c["q"] * (B - md["xs"]), "x": (B + md["xs"]) / 2})
     for v in V:

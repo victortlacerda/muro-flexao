@@ -82,6 +82,9 @@ def html(c, r, geo5=None):
             "entre uma e duas alturas do plano para trás. Também é testado o plano inclinado de 45° + φ/2 que sobe do talão para o lado do muro, "
             "com atrito φ nele e a terra entre os dois planos presa ao muro. Vale o maior empuxo. A tensão média de cada trecho é a variação do empuxo dividida pela altura do trecho.")
         d.eq("P(z) = máx [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)", "σ'a = ΔP/Δz ≥ 0", "u = γw·(z − zw)")
+        if any(v["F"] < 0 for v in r["verticais"]):
+            d.p("Com o terreno descendo atrás do muro, o equilíbrio da terra entre os dois planos dá um empuxo que puxa o plano vertical para cima. "
+                "Essa parcela entra com sinal negativo nas forças verticais.")
         d.p("Se a parede é dimensionada em repouso, a tensão ativa da cunha sem coesão é multiplicada por K0/Ka, com K0 = (1 − sen φ)·(1 + sen β) e Ka de Rankine para o mesmo β.")
     else:
         d.eq("Ka = cos β·[cos β − √(cos²β − cos²φ)] / [cos β + √(cos²β − cos²φ)]" if r["beta"] > 1e-6 else "Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
@@ -92,7 +95,7 @@ def html(c, r, geo5=None):
           [(nomes[k], br(v["F"]), br(v["y"]), br(v["M"])) for k, v in e.items() if v["F"] > 0])
     d.h("4 Forças verticais")
     d.tab("Pesos e braços em relação à ponta da base", ("Parcela", "Força (kN/m)", "Braço (m)", "Momento (kN·m/m)"),
-          [(v["nome"], br(v["F"]), br(v["x"], 3), br(v["M"])) for v in r["verticais"] if v["F"] > 0])
+          [(v["nome"], br(v["F"]), br(v["x"], 3), br(v["M"])) for v in r["verticais"] if v["F"]])
     d.h("5 Tombamento, deslizamento e tensões na base")
     if len(r["combinacoes"]) == 2:
         d.p("São duas situações: a sobrecarga só atrás do talão, que empurra sem ajudar no peso, e a sobrecarga em todo o terreno. Vale o menor FS.")

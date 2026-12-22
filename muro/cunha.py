@@ -78,6 +78,24 @@ class Cunha:
             P = max(P, ((W + We) * tt - coes) / (1 + math.tan(i) * tt) / math.cos(self.delta))
         return P
 
+    def subida(self, z, f, c):
+        """tan δ (≤ 0) no plano vertical, no equilíbrio da cunha crítica do plano inclinado: com o terreno descendo atrás do
+        muro, a terra puxa o plano vertical para cima. Positivo (para baixo) não é contado, a favor da segurança."""
+        lado = self._W(self.esq, z, math.tan(math.pi / 4 + f / 2)) if self.esq else None
+        if not lado:
+            return 0.0
+        melhor = (0.0, 0.0)
+        for i in range(1, 400):
+            t = f + (math.pi / 2 - f) * i / 400
+            d, a, tg, tt = self._W(self.ter, z, math.tan(t)), math.pi / 4 + f / 2, math.tan(t), math.tan(t - f)
+            if d is None:
+                continue
+            W, x1 = d
+            H = ((W + lado[0]) * tt - 2 * c * lado[1] * math.tan(a) * tt - c * x1 * (1 + tg * tt)) / (1 + math.tan(a) * tt)
+            if H > melhor[0]:
+                melhor = (H, W - (H + c * x1) / tt - c * x1 * tg)
+        return min(melhor[1] / melhor[0], 0.0) if melhor[0] > 0 else 0.0
+
     def maxima(self, z, f, c, n=90):
         """(P, θ) da cunha crítica com o vértice na profundidade z."""
         if z <= self.ter[0][1] + 1e-12:
