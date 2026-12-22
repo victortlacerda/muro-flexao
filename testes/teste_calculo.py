@@ -93,3 +93,8 @@ for k, N, ft in (({}, 246.0, 5.41), (dict(terreno_tipo=8, terreno=dict(x1=1, x2=
     p = calcular(normalizar({**_b, **k}))["combinacoes"][-1]["plano"]
     perto(p["N"], N, 2e-3); perto(p["FS"]["tombamento"], ft, 1.5e-2)
 print("plano inclinado: confere com o GEO5")
+# ponto a mais sobre a mesma reta do terreno não muda nada
+_p = [calcular(normalizar({**_b, "terreno_tipo": 11, "terreno": {"pontos": x}}))["combinacoes"][-1]["plano"] for x in
+      ("1 0; 3 -0.8; 4.5 -0.8; 6 -1.5", "0.5 0; 1 0; 2 -0.4; 3 -0.8; 4 -0.8; 4.5 -0.8; 6 -1.5; 8 -1.5")]
+perto(_p[0]["M_tomb"], _p[1]["M_tomb"]); perto(_p[0]["M_res"], _p[1]["M_res"])
+print("pontos alinhados: não mudam o resultado")
