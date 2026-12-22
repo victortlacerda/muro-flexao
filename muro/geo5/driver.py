@@ -168,7 +168,14 @@ class Geo5:
             if not self.main.is_enabled():
                 raise ErroGeo5(f"Janela do GEO5 bloqueada por outro quadro: {self._modais()}")
         livre()
-        self.main.set_focus()
+        for k in range(4):
+            try:
+                self.main.set_focus()
+                break
+            except RuntimeError:                    # "is not responding": o GEO5 ainda está calculando ou redesenhando
+                if k == 3:
+                    raise
+                time.sleep(3)
         time.sleep(0.3)
         for k, s in enumerate(seq):
             if k and abriu is not None and abriu():      # o quadro esperado já abriu: não manda mais teclas
