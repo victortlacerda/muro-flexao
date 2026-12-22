@@ -19,6 +19,8 @@ CASOS = {
     "exemplo": {}, "agua": dict(zw=2.0, zwf=3.4), "talude": dict(terreno_tipo=2, terreno={"s": 3}, camadas=um, ff_solo="Areia"),
     "sobe_desce": dict(terreno_tipo=10, terreno=dict(x1=1.5, x2=2, x3=2, z1=1, z2=1), camadas=um, ff_solo="Areia"),
     "bancada": dict(terreno_tipo=7, terreno=dict(x1=1, x2=2, x3=1.5, x4=2, z1=1, z2=1), camadas=um, ff_solo="Areia"),
+    "berma_crista": dict(terreno_tipo=7, terreno=dict(x1=0, x2=1.5, x3=1.5, x4=2, z1=.75, z2=1), camadas=um, ff_solo="Areia"),
+    "crista_desce": dict(terreno_tipo=6, terreno=dict(x1=0, x2=2, x3=1.5, x4=2, z1=1, z2=1), camadas=um, ff_solo="Areia"),
     "degrau": dict(terreno_tipo=9, terreno=dict(x1=3.5, z1=1), camadas=um, ff_solo="Areia"),
     "dente": m(1), "console": m(6), "misula": m(14), "forma16": m(16), "em_L": m(15), "recuado": m(4), "degrau_tardoz": m(10),
 }

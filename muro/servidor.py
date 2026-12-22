@@ -6,7 +6,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from . import croqui, fluxo, formas
 from .calculo import calcular
@@ -65,7 +65,7 @@ class Tratador(BaseHTTPRequestHandler):
         if p == "/api/geo5":
             return self._envia(TAREFA)
         if p.startswith("/memoria/"):
-            arq = (fluxo.RESULTADOS / p[9:] / "memoria.html").resolve()
+            arq = (fluxo.RESULTADOS / unquote(p[9:]) / "memoria.html").resolve()
             if arq.is_relative_to(fluxo.RESULTADOS.resolve()) and arq.is_file():
                 return self._envia(arq.read_bytes(), "text/html")
         self.send_error(404)
