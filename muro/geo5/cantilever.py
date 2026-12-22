@@ -247,3 +247,105 @@ def abrir_modulo(c, pasta, log=print):
         g.fechar()
         raise
     return g
+
+
+# ------------------------------------------------------------------ conferência completa
+def rodar(c, r, pasta, log=print):
+    """Preenche, calcula e lê o relatório. c: caso normalizado; r: resultado do cálculo manual (fornece R da fundação)."""
+    from pathlib import Path
+    from . import driver as G, trava
+    from .foto import foto as tirar
+    pasta = Path(pasta)
+    R = min(x["R"] for x in r["combinacoes"])
+    with trava.usar(log):
+        g = abrir_modulo(c, pasta, log)
+        fotos = {}
+
+        def foto(nome):
+            try:
+                tirar(g.main.handle, str(pasta / f"geo5_{nome}.png"))
+                fotos[nome] = f"geo5_{nome}.png"
+            except Exception as e:  # noqa: BLE001
+                log(f"  (imagem {nome} não saiu: {e})")
+        try:
+            log("Preenchendo o Cantilever Wall")
+            preencher(g, c)
+            foto("frente")
+            log("Calculando")
+            q = abrir(g, "bearing")
+            lista(visiveis(q, "TEnvDropDown")[0], 0)
+            digitar(visiveis(sub(g, "Bearing cap."), "TEnvTextInputControl")[0], round(R, 2))
+            conferir_erro(g)
+            abrir(g, "verification")
+            foto("verificacao")
+            arq = g.exportar_relatorio(pasta / "cantilever_wall_relatorio.txt")
+            try:
+                g.salvar_como(pasta / "cantilever_wall.guz")
+            except Exception as e:  # noqa: BLE001
+                log(f"  (projeto do GEO5 não salvo: {e})")
+        except Exception:
+            foto("erro")
+            raise
+        finally:
+            g.fechar()
+    x = ler(G.ler_relatorio(arq))
+    conferir_entrada(c, x)
+    x.update(fotos=fotos, R=R, comparacao=comparar(r, x))
+    return x
+
+
+def _n(t):
+    return float(t.strip().replace(",", "."))
+
+
+def _valor(rot, txt):
+    import re
+    m = re.search(rot + r"\s*=\s*(-?[\d.,]+)", txt)
+    return _n(m.group(1)) if m else None
+
+
+def ler(txt):
+    """Relatório em texto do Cantilever Wall. Falta de um valor principal é erro, nunca vira resultado."""
+    import re
+    v = txt.find("\nVerification No.")
+    b = txt.find("\nBearing capacity of foundation soil", v)
+    if min(v, b) < 0:
+        raise ErroGeo5("O relatório do Cantilever Wall veio incompleto (falta Verification ou Bearing capacity)")
+    d = txt.find("\nDimensioning No.", b)
+    vb, bb = txt[v:b], txt[b:d if d > 0 else None]
+    m = re.search(r"Geometry of structure\s*\n[^\n]*\n[^\n]*\n(.*?)\nThe origin", txt, re.S)
+    pts = [tuple(_n(x) for x in ln.split("\t")[1:3]) for ln in m.group(1).splitlines()] if m else []
+    m = re.search(r"Basic soil parameters\s*\n[^\n]*\n[^\n]*\n(.*?)\n(?:All soils|Soil parameters)", txt, re.S)
+    solos = [ln.split("\t")[1].strip() for ln in m.group(1).splitlines() if ln.split("\t")[0].strip().isdigit()] if m else []
+    forcas = []
+    for ln in vb.splitlines():
+        k = ln.split("\t")
+        if len(k) >= 6 and re.fullmatch(r"\s*-?[\d,.]+\s*", k[1]):
+            forcas.append({"nome": k[0].strip(), "Fx": _n(k[1]), "z": _n(k[2]), "Fz": _n(k[3]), "x": _n(k[4])})
+    sf = [_n(x) for x in re.findall(r"Safety factor = ([\d.,]+)", vb)]
+    x = {"pontos": pts, "solos": solos, "forcas": forcas, "Mres": _valor("Mres", vb), "Movr": _valor("Movr", vb), "Hres": _valor("Hres", vb),
+         "Hact": _valor("Hact", vb), "FS_tomb": sf[0] if sf else None, "FS_desl": sf[1] if len(sf) > 1 else None, "FS_base": _valor("Safety factor", bb)}
+    falta = [k for k in ("Mres", "Movr", "Hres", "Hact", "FS_tomb", "FS_desl", "FS_base") if x[k] is None]
+    if falta or not pts or not solos:
+        raise ErroGeo5(f"Não achei no relatório do GEO5: {', '.join(falta) or 'seção ou solos'}")
+    return x
+
+
+def conferir_entrada(c, x):
+    """O relatório tem de ser deste caso: mesmos solos e mesma largura e altura de muro."""
+    if sorted(set(x["solos"])) != sorted(m["nome"] for m in c["camadas"]):
+        raise ErroGeo5(f"O Cantilever Wall recebeu outros solos: {x['solos']}")
+    for i, alvo in ((0, c["geo"]["B"]), (1, c["geo"]["zd"])):
+        vs = [p[i] for p in x["pontos"]]
+        if abs(max(vs) - min(vs) - alvo) > 0.021:
+            raise ErroGeo5(f"O Cantilever Wall ficou com outra seção: {x['pontos']}")
+
+
+def comparar(r, x):
+    """Grandezas lado a lado. A sobrecarga do GEO5 é a de todo o terreno, então vale a última situação do manual."""
+    m = r["combinacoes"][-1]
+    pares = (("Momento resistente (kN·m/m)", m["M_res"], "Mres"), ("Momento de tombamento (kN·m/m)", m["M_tomb"], "Movr"),
+             ("Força resistente (kN/m)", m["H_res"], "Hres"), ("Força atuante (kN/m)", m["T"], "Hact"),
+             ("FS ao tombamento", m["FS"]["tombamento"], "FS_tomb"), ("FS ao deslizamento", m["FS"]["deslizamento"], "FS_desl"),
+             ("FS da base", m["FS"]["base"], "FS_base"))
+    return [{"nome": n, "manual": a, "geo5": x[k]} for n, a, k in pares]

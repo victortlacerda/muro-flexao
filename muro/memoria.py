@@ -134,6 +134,13 @@ def html(c, r, geo5=None):
     d.h("8 Conferência no GEO5 2024 (Cantilever Wall)")
     if geo5 is None:
         d.p("Não executada nesta memória, que contém só o cálculo manual.")
+    else:
+        d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
+            "A comparação é com a situação de sobrecarga em todo o terreno.")
+        d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),
+              [(x["nome"], br(x["manual"]), br(x["geo5"]), br((x["manual"] / x["geo5"] - 1) * 100, 1) + "%" if x["geo5"] else "–") for x in geo5["comparacao"]])
+        d.tab("Forças lidas no relatório do GEO5", ("Ação", "Horizontal (kN/m)", "z (m)", "Vertical (kN/m)", "x (m)"),
+              [(f["nome"], br(f["Fx"]), br(f["z"]), br(f["Fz"]), br(f["x"])) for f in geo5["forcas"]])
     d.h("9 Referências")
     for s in ("ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6118: projeto de estruturas de concreto. Rio de Janeiro, 2023.",
               "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 11682: estabilidade de encostas. Rio de Janeiro, 2009.",
