@@ -21,6 +21,7 @@ CASOS = {
     "bancada": dict(terreno_tipo=7, terreno=dict(x1=1, x2=2, x3=1.5, x4=2, z1=1, z2=1), camadas=um, ff_solo="Areia"),
     "berma_crista": dict(terreno_tipo=7, terreno=dict(x1=0, x2=1.5, x3=1.5, x4=2, z1=.75, z2=1), camadas=um, ff_solo="Areia"),
     "crista_desce": dict(terreno_tipo=6, terreno=dict(x1=0, x2=2, x3=1.5, x4=2, z1=1, z2=1), camadas=um, ff_solo="Areia"),
+    "pontos": dict(terreno_tipo=11, terreno=dict(pontos="1 0; 3 -0.8; 4.5 -0.8; 6 -1.5"), camadas=um, ff_solo="Areia"),
     "degrau": dict(terreno_tipo=9, terreno=dict(x1=3.5, z1=1), camadas=um, ff_solo="Areia"),
     "dente": m(1), "console": m(6), "misula": m(14), "forma16": m(16), "em_L": m(15), "recuado": m(4), "degrau_tardoz": m(10),
 }

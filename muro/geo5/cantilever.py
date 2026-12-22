@@ -191,16 +191,34 @@ def material(g, c, foto=lambda n: None):
             raise ErroGeo5(f"O GEO5 não aceitou {nome} no quadro Material (ficou {lido})")
 
 
+def _pontos(g, c):
+    """Tabela da forma 11: o ponto (0; 0) já existe; os outros entram pela janela New point."""
+    from ..formas import terreno as pts
+    novos = [p for i, p in enumerate(pts(11, c["terreno"])[0]) if i or p != (0.0, 0.0)]
+    [b for b in visiveis(sub(g, "Terrain"), "TEnvButton") if "Add" in b.window_text()][0].click()
+    d = _dialogo(g, "TTLZ_Dlg_1ObecnyTeren")
+    for x, z in novos:
+        cs = visiveis(d, "TEnvTextInputControl")             # x em cima, z embaixo
+        digitar(cs[0], x)
+        digitar(cs[1], z)
+        [b for b in visiveis(d, "TEnvButton") if "Add" in b.window_text()][0].click()
+        time.sleep(0.6)
+        conferir_erro(g)
+    if d.is_visible():
+        [b for b in visiveis(d, "TEnvButton") if "Cancel" in b.window_text()][0].click()
+        time.sleep(0.5)
+
+
 def terreno(g, c):
     tipo, t = c["terreno_tipo"], c["terreno"]
     if tipo == 1 and not c["terreno_h"]:
         return
-    if tipo == 11:
-        raise ErroGeo5("O terreno por pontos ainda não é preenchido no GEO5; use uma das outras 10 formas para conferir")
     q = abrir(g, "terrain")
     forma(q, tipo - 1)
     cs = visiveis(sub(g, "Terrain"), "TEnvTextInputControl")
     digitar(cs[0], c["terreno_h"])
+    if tipo == 11:
+        return _pontos(g, c)
     if tipo in (2, 3, 4):
         alvo = dict(zip(("d", "v", "s", "beta"), cs[1:]))
     else:
@@ -249,6 +267,40 @@ def fundacao(g, c):
     psi, a = visiveis(sub(g, "Foundation"), "TEnvTextInputControl")[:2]
     digitar(psi, c["delta_base"])
     digitar(a, c["a_base"])
+
+
+def locais(c):
+    """Verificações do quadro Dimensioning, na ordem da lista: a frente da parede não recebe barras calculadas."""
+    return ["frente", "parede"] + (["ponta"] if c["geo"]["pe"][0] > 1e-9 else []) + ([] if c["forma"] == 16 else ["talao"])
+
+
+def barras(c, r):
+    """{local: número de barras por metro} para cobrir a área adotada no cálculo manual."""
+    import math
+    ab = math.pi * (c["phi_barra"] / 10) ** 2 / 4
+    return {k: math.ceil(s["As"] / ab - 1e-9) for k, s in r["concreto"].items() if s["As"]}
+
+
+def armaduras(g, c, r, foto=lambda n: None):
+    """Cobrimento, número e diâmetro das barras em cada verificação."""
+    q = abrir(g, "dimensioning")
+    n, lc = barras(c, r), locais(c)
+    for i, k in enumerate(lc):
+        if k not in n:
+            continue
+        q = sub(g, "Dimensioning")
+        esq = q.rectangle().left
+        cx = [x for x in visiveis(q, "TEnvCheckBox") if x.rectangle().left - esq < 20]
+        if len(cx) != len(lc):
+            raise ErroGeo5(f"O quadro Dimensioning mostra {len(cx)} verificações, e o app esperava {len(lc)}")
+        cx[i].click_input(coords=(60, 10))                             # o nome ao lado da caixa seleciona a verificação
+        time.sleep(0.8)
+        for ordem, v, casas in ((0, c["cob"] * 1000, 1), (1, n[k], 2), (2, c["phi_barra"], 1)):
+            # campos à direita da lista: cobrimento, número de barras (mesma linha) e diâmetro
+            cs = [x for x in visiveis(sub(g, "Dimensioning"), "TEnvTextInputControl") if x.rectangle().left - esq > 330]
+            digitar(cs[ordem], v, casas)
+            conferir_erro(g)
+        foto(f"dim_{k}")
 
 
 def preencher(g, c, foto=lambda n: None):
@@ -315,7 +367,7 @@ def rodar(c, r, pasta, log=print):
             lista(visiveis(q, "TEnvDropDown")[0], 0)
             digitar(visiveis(sub(g, "Bearing cap."), "TEnvTextInputControl")[0], round(R, 2))
             conferir_erro(g)
-            abrir(g, "dimensioning")
+            armaduras(g, c, r, foto)
             abrir(g, "verification")
             foto("verificacao")
             arq = g.exportar_relatorio(pasta / "cantilever_wall_relatorio.txt")
@@ -379,8 +431,13 @@ def ler(txt):
             if i >= 0 and fim > 0:
                 bl = db[i:fim]
                 m = re.search(r"Ultimate moment.*?>\s*([\d.,]+)|Ultimate moment.*?<\s*([\d.,]+)", bl)
-                x["concreto"][k] = {"M": _n(m.group(1) or m.group(2)) if m else None,
+                b = re.search(r"([\d.,]+) prof\. ([\d.,]+) mm, cover ([\d.,]+) mm", bl)
+                rd = re.search(r"Ultimate moment\s+MRd\s*=\s*([\d.,]+)", bl)
+                x["concreto"][k] = {"barras": [_n(v) for v in b.groups()] if b else None, "MRd": _n(rd.group(1)) if rd else None,
+                                    "ok": "Cross-section is SATISFACTORY" in db[i:fim + 60], "M": _n(m.group(1) or m.group(2)) if m else None,
                                     "As": (lambda q: _n(q.group(1)) / 100 if q else None)(re.search(r"Required reinforcement area\s*=\s*([\d.,]+)", bl))}
+    i = txt.find("Terrain profile")
+    x["terreno"] = [(_n(a), _n(b)) for a, b in re.findall(r"\n\d+\t(-?[\d.,]+)\t(-?[\d.,]+)", txt[i:txt.find("Water influence", i)])] if i >= 0 else []
     falta = [k for k in ("Mres", "Movr", "FS_tomb", "FS_desl", "FS_base", "N", "e", "sigma", "fck", "fyk") if x[k] is None]
     if falta or not pts or not solos:
         raise ErroGeo5(f"Não achei no relatório do GEO5: {', '.join(falta) or 'seção ou solos'}")
@@ -389,6 +446,11 @@ def ler(txt):
 
 def conferir_entrada(c, x):
     """O relatório tem de ser deste caso: mesmos solos, mesmos materiais e mesma largura e altura de muro."""
+    if c["terreno_tipo"] > 4:
+        from ..formas import terreno as pts
+        dele, meu = x["terreno"], pts(c["terreno_tipo"], c["terreno"])[0]
+        if len(dele) < len(meu) or any(abs(a[0] - b[0]) > 0.011 or abs(a[1] - dele[0][1] - b[1]) > 0.011 for a, b in zip(dele, meu)):
+            raise ErroGeo5(f"O terreno no GEO5 ficou com os pontos {dele}, e não {meu}")
     for k in ("fck", "fyk"):
         if abs(x[k] - c[k]) > 0.01:
             raise ErroGeo5(f"O Cantilever Wall ficou com {k} = {x[k]} MPa, e não {c[k]}")
@@ -411,6 +473,8 @@ def comparar(r, x, R):
              ("FS da base, com o mesmo R", R / m["sigma"], x["FS_base"])]
     for k, rot in (("parede", "Momento característico na parede (kN·m/m)"), ("ponta", "Momento característico na ponta (kN·m/m)"),
                    ("talao", "Momento característico no talão (kN·m/m)")):
+        if k == "ponta" and "talao" in r["concreto"] and "talao" not in x["concreto"]:
+            continue                                        # forma 16: sem verificar o talão, o GEO5 passa à ponta todo o momento da parede
         if k in r["concreto"] and x["concreto"].get(k, {}).get("M") is not None:
             pares.append((rot, r["concreto"][k]["Mk"], x["concreto"][k]["M"]))
     return [{"nome": n, "manual": abs(a), "geo5": b} for n, a, b in pares]

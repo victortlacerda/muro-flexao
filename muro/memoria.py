@@ -165,6 +165,11 @@ def html(c, r, geo5=None):
             d.p("No muro com console, o GEO5 aplica o empuxo deslocado do comprimento v3 para a frente do plano da cunha. Por isso o momento resistente dele sai menor.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),
               [(x["nome"], br(x["manual"]), br(x["geo5"]), br((x["manual"] / x["geo5"] - 1) * 100, 1) + "%" if x["geo5"] else "–") for x in geo5["comparacao"]])
+        arm = [k for k, s in geo5["concreto"].items() if k in r["concreto"] and s.get("barras") and s.get("MRd")]
+        if arm:
+            d.tab("Barras levadas ao GEO5 e momento resistente", ("Seção", "Barras por metro", "Cobrimento (mm)", "MRd no GEO5 (kN·m/m)", "Md do cálculo manual (kN·m/m)", "Situação"),
+                  [(r["concreto"][k]["nome"], f"{geo5['concreto'][k]['barras'][0]:g} φ {geo5['concreto'][k]['barras'][1]:g} mm".replace(".", ","), br(geo5["concreto"][k]["barras"][2], 0),
+                    br(geo5["concreto"][k]["MRd"]), br(abs(r["concreto"][k]["Md"])), _sit(geo5["concreto"][k]["MRd"] >= abs(r["concreto"][k]["Md"]))) for k in arm])
         d.tab("Forças lidas no relatório do GEO5", ("Ação", "Horizontal (kN/m)", "z (m)", "Vertical (kN/m)", "x (m)"),
               [(f["nome"], br(f["Fx"]), br(f["z"]), br(f["Fz"]), br(f["x"])) for f in geo5["forcas"]])
         for arq in [Path(geo5["pasta"]) / geo5["fotos"]["verificacao"]] if geo5["fotos"].get("verificacao") else []:
