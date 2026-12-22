@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 testes_geo5/saida/
 testes_geo5/saida*/
+testes_geo5/lote[0-9]*/
+testes_geo5/pontos*
