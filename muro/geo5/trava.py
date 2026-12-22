@@ -42,7 +42,7 @@ def usar(log=print, espera=1800):
                 avisou = True
             if time.time() - t0 > espera:
                 raise RuntimeError(f"O GEO5 continua em uso por outro programa. Se nenhum estiver rodando, apague {ARQ}") from None
-            time.sleep(5)
+            time.sleep(0.5)
     try:
         os.write(fd, f"{APP} {time.strftime('%d/%m/%Y %H:%M:%S')} pid {os.getpid()}".encode())
         os.close(fd)

@@ -75,7 +75,6 @@ async function acompanhar() {
 }
 const agendar = () => { clearTimeout(relogio); relogio = setTimeout(calcular, 300); };
 document.addEventListener("input", e => { if (e.target.id === "solo") { Vista3D.estado.solo = e.target.checked; return Vista3D.desenhar(Vista3D.estado.cena); } if (e.target.dataset?.c === "nome") solosFrente(); agendar(); });
-addEventListener("resize", () => agendar());
 document.addEventListener("click", async e => {
   const f = e.target.closest("[data-g]"); if (f) escolher(f.dataset.g, f.dataset.n);
   if (e.target.id === "mais") { $("#cam").insertAdjacentHTML("beforeend", linha({})); agendar(); }
