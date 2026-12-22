@@ -66,6 +66,13 @@ async function calcular() {
       <table><tr><th>Seção</th><th>Md (kN·m/m)</th><th>As (cm²/m)</th><th></th></tr>${Object.values(r.concreto).map(x => { return `<tr><td>${x.nome}</td><td>${br(x.Md)}</td><td>${x.As == null ? "–" : br(x.As)}</td>${s(x.ok)}</tr>`; }).join("")}</table>`;
   } catch (e) { if (n === vez) { $("#erro").textContent = e.message; $("#res").innerHTML = ""; $("#mem").disabled = true; } }
 }
+async function acompanhar() {
+  const t = await fetch("/api/geo5").then(r => r.json()), g = t.fim?.geo5;
+  $("#geo").disabled = t.rodando;
+  $("#g5").innerHTML = t.erro ? `<p class="nok">${esc(t.erro)}</p>` : g ? `<table><tr><th>Grandeza</th><th>Manual</th><th>GEO5</th></tr>${g.comparacao.map(x => `<tr><td>${esc(x.nome)}</td><td>${br(x.manual)}</td><td>${br(x.geo5)}</td></tr>`).join("")}</table><p><a href="${esc(t.fim.url)}" target="_blank">Abrir a memória com a conferência</a></p>`
+    : t.rodando ? `<ul>${t.log.slice(-6).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  if (t.rodando) setTimeout(acompanhar, 1500);
+}
 const agendar = () => { clearTimeout(relogio); relogio = setTimeout(calcular, 300); };
 document.addEventListener("input", e => { if (e.target.id === "solo") { Vista3D.estado.solo = e.target.checked; return Vista3D.desenhar(Vista3D.estado.cena); } if (e.target.dataset?.c === "nome") solosFrente(); agendar(); });
 addEventListener("resize", () => agendar());
@@ -73,6 +80,7 @@ document.addEventListener("click", async e => {
   const f = e.target.closest("[data-g]"); if (f) escolher(f.dataset.g, f.dataset.n);
   if (e.target.id === "mais") { $("#cam").insertAdjacentHTML("beforeend", linha({})); agendar(); }
   if (e.target.matches("[data-x]")) { e.target.closest("tr").remove(); solosFrente(); agendar(); }
+  if (e.target.id === "geo") { try { await api("/api/geo5", ler()); acompanhar(); } catch (x) { $("#g5").innerHTML = `<p class="nok">${esc(x.message)}</p>`; } }
   if (e.target.id === "mem") { const w = open("", "_blank"); try { w.location = (await api("/api/memoria", ler())).url; } catch (x) { w.close(); $("#erro").textContent = x.message; } }
 });
-fetch("/api/campos").then(r => r.json()).then(d => { D = d; Object.assign(guardado.muro, d.exemplo.muro); Object.assign(guardado.terreno, d.exemplo.terreno); montar(); Vista3D.ligar($("#v3d")); calcular(); });
+fetch("/api/campos").then(r => r.json()).then(d => { D = d; Object.assign(guardado.muro, d.exemplo.muro); Object.assign(guardado.terreno, d.exemplo.terreno); montar(); Vista3D.ligar($("#v3d")); calcular(); acompanhar(); });

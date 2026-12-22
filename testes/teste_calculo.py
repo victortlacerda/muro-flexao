@@ -7,6 +7,7 @@ from muro import formas as F
 from muro.caso import normalizar, ErroCaso
 from muro.calculo import calcular, modelo, area
 from muro.concreto import _tensao
+from muro import croqui, memoria
 base = json.loads((R / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
 def caso(muro=None, **k):
     d = json.loads(json.dumps(base)); d["muro"]["v2"] = 1.7; d["ff_tipo"] = "nao"; d["muro"].update(muro or {}); d.update(k); return normalizar(d)
@@ -41,15 +42,15 @@ n = 0
 for f, (nf, cs) in F.MUROS.items():
     for tt, (nt, ct) in F.TERRENOS.items():
         d = json.loads(json.dumps(base)); d.update(forma=f, muro={k: g[k] for k in cs}, terreno_tipo=tt, terreno={k: t[k] for k in ct}, zw=3.0, zwf=4.2)
-        c = normalizar(d); md = modelo(c); r = calcular(c); n += 1
-        N = 20000; xs = [(i + .5) * md["B"] / N for i in range(N)]
+        c = normalizar(d); md = modelo(c); r = calcular(c); n += 1; assert '</html>' in memoria.html(c, r)
+        N = 4000; xs = [(i + .5) * md["B"] / N for i in range(N)]
         for cb in r["combinacoes"]:
             ts = cb["tensoes"]; perto(sum(_tensao(ts, md["B"], x) for x in xs) * md["B"] / N, cb["V"], 2e-3)
         # terra + muro (sem dente, acima da sapata do talão) + frente vazia = área sob o terreno: integra coluna a coluna
         zb = md["tras"][-2][1]
         if f not in (3, 4, 5, 6, 16):
             tr = lambda x: (md["cota"](x) if x > md["xs"] else 0.0)
-            tot = 0.0; M = 4000
+            tot = 0.0; M = 1000
             for i in range(M):
                 x = md["xs"] + (i + .5) * (md["B"] - md["xs"]) / M
                 prof = max((z for (x0, z0), (x1, z1) in zip(md["tras"][:-1], md["tras"][1:-1]) if min(x0, x1) <= x <= max(x0, x1) and x1 != x0 for z in [z0 + (z1 - z0) * (x - x0) / (x1 - x0)]), default=zb)

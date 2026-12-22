@@ -62,10 +62,23 @@ def sub(g, inicio):
     raise ErroGeo5(f"O quadro {inicio} não abriu")
 
 
+def _mostrado(campo):
+    """Valor que a caixa mostra: o texto fica na moldura (TEnvTextInput) em volta do controle."""
+    try:
+        return float(campo.parent().window_text().replace(".", "").replace(",", "."))
+    except ValueError:
+        return None
+
+
 def digitar(campo, v, casas=2):
-    campo.click()
-    campo.type_keys("^a{BACKSPACE}" + f"{v:.{casas}f}".replace(".", ",") + "{TAB}", set_foreground=True)
-    time.sleep(0.4)
+    for _ in range(3):
+        campo.click()
+        campo.type_keys("^a{BACKSPACE}" + f"{v:.{casas}f}".replace(".", ",") + "{TAB}", set_foreground=True)
+        time.sleep(0.4)
+        x = _mostrado(campo)
+        if x is None or abs(x - round(v, casas)) < 0.6 * 10 ** -casas:
+            return
+    raise ErroGeo5(f"O GEO5 ficou com {x} num campo em que o app digitou {v}")
 
 
 def lista(dd, posicao):
@@ -104,3 +117,133 @@ def geometria(g, forma_n, v):
     for k in MUROS[forma_n][1]:
         digitar(grade[POS[k]], v[k])
         conferir_erro(g)
+
+
+def _dialogo(g, classe_ou_titulo, t=10):
+    t0 = time.time()
+    while time.time() - t0 < t:
+        for w in g.app.windows():
+            if w.is_visible() and w.handle != g.main.handle and classe_ou_titulo in (w.class_name(), w.window_text()):
+                return w
+        time.sleep(0.4)
+    raise ErroGeo5(f"O diálogo {classe_ou_titulo} não abriu")
+
+
+def _ok(g, dlg):
+    [b for b in visiveis(dlg, "TEnvButton") if b.window_text().replace("&", "") == "OK"][0].click()
+    time.sleep(0.8)
+    conferir_erro(g)
+
+
+def material(g, c, foto=lambda n: None):
+    """Peso próprio, concreto (fck) e aço (fyk), pelos botões User def."""
+    q = abrir(g, "material")
+    digitar(visiveis(q, "TEnvTextInputControl")[0], c["gamma_conc"])
+    botoes = lambda: sorted([b for b in visiveis(sub(g, "Material"), "TEnvButton") if b.window_text().replace("&", "") == "User def."], key=lambda b: b.rectangle().left)
+    fck = c["fck"]
+    ecs = min(0.8 + 0.2 * fck / 80, 1.0) * 5600 * fck ** 0.5            # NBR 6118, 8.2.8 (αE = 1); não entra na resistência
+    for i, nome, vals in ((0, f"C{fck:g}", (fck, 0.3 * fck ** (2 / 3), ecs)), (1, f"CA-{c['fyk'] / 10:g}", (c["fyk"],))):
+        botoes()[i].click()
+        d = _dialogo(g, "TFmDlgMaterialNum")
+        cs = visiveis(d, "TEnvTextInputControl")
+        cs[0].click()
+        cs[0].type_keys("^a{BACKSPACE}" + nome.replace(".", ",") + "{TAB}", set_foreground=True)
+        for campo, v in zip(cs[1:], vals):
+            digitar(campo, v)
+        foto(f"material_{i}")
+        _ok(g, d)
+
+
+def terreno(g, c):
+    tipo, t = c["terreno_tipo"], c["terreno"]
+    if tipo == 1 and not c["terreno_h"]:
+        return
+    if tipo == 11:
+        raise ErroGeo5("O terreno por pontos ainda não é preenchido no GEO5; use uma das outras 10 formas para conferir")
+    q = abrir(g, "terrain")
+    forma(q, tipo - 1)
+    cs = visiveis(sub(g, "Terrain"), "TEnvTextInputControl")
+    digitar(cs[0], c["terreno_h"])
+    if tipo in (2, 3, 4):
+        alvo = dict(zip(("d", "v", "s", "beta"), cs[1:]))
+    else:
+        esq = min(x.rectangle().left for x in cs[1:]) if len(cs) > 1 else 0
+        xs, zs = [x for x in cs[1:] if x.rectangle().left == esq], [x for x in cs[1:] if x.rectangle().left != esq]
+        alvo = {**{f"x{i}": x for i, x in enumerate(xs, 1)}, **{f"z{i}": x for i, x in enumerate(zs, 1)}}
+    for k, v in t.items():
+        digitar(alvo[k], v)
+        conferir_erro(g)
+
+
+def agua(g, c):
+    from ..caso import SEM_AGUA
+    if c["zw"] >= SEM_AGUA:
+        return
+    q = abrir(g, "water")
+    forma(q, 2)                                             # h1 atrás e h2 na frente
+    q = sub(g, "Water")
+    h1, h2 = visiveis(q, "TEnvTextInputControl")[:2]
+    digitar(h1, c["zw"])
+    digitar(h2, min(c["zwf"], c["geo"]["zt"]))              # sem água na frente: NA na base da sapata
+    lista(visiveis(q, "TEnvDropDown")[0], 1)                # subpressão linear
+    conferir_erro(g)
+
+
+def frente(g, c):
+    if c["ff_tipo"] == "nao":
+        return
+    q = abrir(g, "ff")
+    forma(q, 1)
+    q = sub(g, "FF resistance")
+    tipo, solo = visiveis(q, "TEnvDropDown")[:2]
+    lista(tipo, {"passivo": 0, "repouso": 1}[c["ff_tipo"]])
+    lista(solo, 1 + c["ff_solo"])                           # a lista começa em "(not assigned)"
+    h, f = visiveis(q, "TEnvTextInputControl")[:2]
+    digitar(h, c["hf"])
+    digitar(f, 0.0)
+    conferir_erro(g)
+
+
+def fundacao(g, c):
+    q = abrir(g, "foundation")
+    lista(visiveis(q, "TEnvDropDown")[0], 1)                # input parameters of contact base-soil
+    q = sub(g, "Foundation")
+    lista(visiveis(q, "TEnvDropDown")[1], 0)                # Input angle of friction base-soil
+    psi, a = visiveis(sub(g, "Foundation"), "TEnvTextInputControl")[:2]
+    digitar(psi, c["delta_base"])
+    digitar(a, c["a_base"])
+
+
+def preencher(g, c, foto=lambda n: None):
+    geometria(g, c["forma"], c["muro"])
+    foto("geometria")
+    material(g, c, foto)
+    foto("material")
+    fundacao(g, c)
+    foto("fundacao")
+    terreno(g, c)
+    agua(g, c)
+    frente(g, c)
+    foto("frente")
+
+
+def abrir_modulo(c, pasta, log=print):
+    """Sheeting Check importa o perfil e copia; o Cantilever Wall cola. Devolve o Cantilever Wall aberto (quem chama fecha)."""
+    from . import driver as G
+    from .modelo import gerar_xml
+    xml = gerar_xml(dict(c, L=c["geo"]["zd"]), pasta / "perfil_entrada.xml")
+    sc = G.Geo5("sheeting_check", log=log)
+    try:
+        sc.abrir()
+        sc.importar_xml(xml)
+        sc.copiar_dados()
+    finally:
+        sc.fechar()
+    g = G.Geo5("cantilever_wall", log=log)
+    try:
+        g.abrir()
+        g.colar_dados_novo()
+    except Exception:
+        g.fechar()
+        raise
+    return g
