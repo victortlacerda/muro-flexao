@@ -113,7 +113,8 @@ class Perfil:
         return out
 
     def _trechos_cunha(self, tipo, z1, n=10):
-        """Terreno quebrado. Repouso: a tensão ativa da cunha sem coesão vezes K0/Ka, que com terreno horizontal dá K0·σ'v."""
+        """Terreno quebrado. Repouso: a tensão ativa da cunha sem coesão vezes K0/Ka, os dois com o β do plano.
+        Com terreno de inclinação única dá K0·(1 + sen β)·σ'v, a mesma regra do terreno que não é quebrado."""
         if (tipo, z1) in self._tr:
             return self._tr[tipo, z1]
         faixas = []
@@ -126,7 +127,7 @@ class Perfil:
         for a, b in zip(zs, zs[1:]):
             cam = self.camada((a + b) / 2)
             f = math.radians(cam["phi"])
-            coes, k = (cam["c"], 1.0) if tipo == "ativo" else (0.0, (1 - math.sin(f)) * math.tan(math.pi / 4 + f / 2) ** 2)
+            coes, k = (cam["c"], 1.0) if tipo == "ativo" else (0.0, cam["K0"] / cam["Ka"])
             nos = [a + (b - a) * i / n for i in range(n + 1)]
             P = [cu.maxima(z, f, coes)[0] for z in nos]     # tensão média do trecho = ΔP/Δz: a soma é o empuxo da cunha
             for za, zb, pa, pb in zip(nos, nos[1:], P, P[1:]):

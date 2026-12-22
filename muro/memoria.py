@@ -82,7 +82,7 @@ def html(c, r, geo5=None):
             "entre uma e duas alturas do plano para trás. Também é testado o plano inclinado de 45° + φ/2 que sobe do talão para o lado do muro, "
             "com atrito φ nele e a terra entre os dois planos presa ao muro. Vale o maior empuxo. A tensão média de cada trecho é a variação do empuxo dividida pela altura do trecho.")
         d.eq("P(z) = máx [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)", "σ'a = ΔP/Δz ≥ 0", "u = γw·(z − zw)")
-        d.p("Se a parede é dimensionada em repouso, a tensão ativa da cunha sem coesão é multiplicada por K0/Ka.")
+        d.p("Se a parede é dimensionada em repouso, a tensão ativa da cunha sem coesão é multiplicada por K0/Ka, com K0 = (1 − sen φ)·(1 + sen β) e Ka de Rankine para o mesmo β.")
     else:
         d.eq("Ka = cos β·[cos β − √(cos²β − cos²φ)] / [cos β + √(cos²β − cos²φ)]" if r["beta"] > 1e-6 else "Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
     d.tab("Tensões do empuxo ativo por trecho", ("De z (m)", "σ'a (kPa)", "Até z (m)", "σ'a (kPa)", "Força (kN/m)"),
@@ -154,7 +154,7 @@ def html(c, r, geo5=None):
             "a soma ao lado resistente. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
         if c["zw"] < c["geo"]["zd"]:
             d.p("Com água atrás do muro, o GEO5 usa o peso submerso da terra sobre o talão e ainda desconta a subpressão, sem somar o peso da água "
-                "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores.")
+                "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores, e o momento no talão, maior.")
         if c["forma"] == 16:
             d.p("Nesta forma o GEO5 não verifica o talão e atribui à ponta todo o momento da parede. O cálculo manual reparte o momento entre a ponta e o talão, "
                 "e por isso as duas não entram na tabela.")

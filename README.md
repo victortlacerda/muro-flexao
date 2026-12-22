@@ -5,7 +5,7 @@ capacidade de carga e armaduras (NBR 6118). Gera a memória de cálculo em HTML,
 
 - As 16 formas de muro e as 11 de terreno do GEO5, escolhidas por figura, com os nomes de campo de lá.
 - As cotas verdes do desenho são editáveis. A vista 3D gira com o mouse.
-- **Em desenvolvimento:** a conferência automática no Cantilever Wall do GEO5.
+- Conferência no Cantilever Wall do GEO5 pelo botão do app (cerca de 4 minutos): preenche muro, materiais, terreno, água, solo da frente, fundação e barras, lê o relatório e compara na tela e na memória.
 
 Uso:
 
@@ -27,7 +27,9 @@ Uso:
 Os casos estão em `testes_geo5/lote.py`. `testes_geo5/recomparar.py <pasta>` refaz as comparações com os relatórios guardados, sem abrir o GEO5.
 
 Diferenças de método, também explicadas na memória:
-- **Água atrás do muro:** o GEO5 usa o peso submerso da terra sobre o talão, desconta a subpressão e não soma o peso da água sobre o talão. Os FS dele saem menores.
+- **Água atrás do muro:** o GEO5 usa o peso submerso da terra sobre o talão, desconta a subpressão e não soma o peso da água sobre o talão. Os FS dele saem menores, e o momento no talão, maior.
 - **Muro com console:** o GEO5 aplica o empuxo deslocado de v3 para a frente.
 - **Terreno quebrado:** o GEO5 usa só o plano inclinado; o cálculo manual fica com o maior empuxo.
 - **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente.
+- **Terreno com trecho de 0 m:** o GEO5 não aceita nas formas prontas; o app usa a tabela de pontos (forma 11).
+- **Repouso com terreno quebrado:** tensão ativa da cunha vezes K0/Ka, os dois com a inclinação β.
