@@ -2,3 +2,4 @@ resultados/
 __pycache__/
 *.pyc
 testes_geo5/saida/
+testes_geo5/saida*/
