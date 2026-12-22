@@ -205,7 +205,12 @@ def material(g, c, foto=lambda n: None):
                 n.click()
                 n.type_keys("{TAB}", set_foreground=True)
                 time.sleep(0.4)
-            cel = visiveis(d, "TEnvCellTextInputControl") or visiveis(d, "TEnvTextInputControl")[1:]
+            cel = (visiveis(d, "TEnvCellTextInputControl") or visiveis(d, "TEnvTextInputControl")[1:]) if d.is_visible() else []
+            if not cel:                                                  # o diálogo fechou ou não terminou de montar: abre de novo
+                time.sleep(1)
+                if d.is_visible():
+                    _ok(g, d)
+                continue
             cel[0].type_keys("^a{BACKSPACE}" + f"{v:.2f}".replace(".", ",") + "{TAB}", set_foreground=True)
             time.sleep(0.6)
             if d.is_visible():
@@ -309,7 +314,7 @@ def barras(c, r):
 def armaduras(g, c, r, foto=lambda n: None):
     """Cobrimento, número e diâmetro das barras em cada verificação."""
     q = abrir(g, "dimensioning")
-    n, lc = barras(c, r), locais(c)
+    n, lc, anterior = barras(c, r), locais(c), None
     for i, k in enumerate(lc):
         if k not in n:
             continue
@@ -318,13 +323,22 @@ def armaduras(g, c, r, foto=lambda n: None):
         cx = [x for x in visiveis(q, "TEnvCheckBox") if x.rectangle().left - esq < 20]
         if len(cx) != len(lc):
             raise ErroGeo5(f"O quadro Dimensioning mostra {len(cx)} verificações, e o app esperava {len(lc)}")
-        cx[i].click_input(coords=(60, 10))                             # o nome ao lado da caixa seleciona a verificação
-        time.sleep(0.8)
+        for _ in range(4):
+            cx[i].click_input(coords=(60, 10))                         # o nome ao lado da caixa seleciona a verificação
+            time.sleep(0.8)
+            cs = [x for x in visiveis(sub(g, "Dimensioning"), "TEnvTextInputControl") if x.rectangle().left - esq > 330]
+            tela = [_mostrado(x) for x in cs[:3]]
+            if anterior is None or tela != anterior:                   # ainda com as barras da seção anterior: o clique se perdeu
+                break
+            g.main.set_focus()
+        else:
+            raise ErroGeo5(f"O GEO5 não abriu a seção {k} do quadro Dimensioning")
         for ordem, v, casas in ((0, c["cob"] * 1000, 1), (1, n[k], 2), (2, c["phi_barra"], 1)):
             # campos à direita da lista: cobrimento, número de barras (mesma linha) e diâmetro
             cs = [x for x in visiveis(sub(g, "Dimensioning"), "TEnvTextInputControl") if x.rectangle().left - esq > 330]
             digitar(cs[ordem], v, casas)
             conferir_erro(g)
+        anterior = [round(c["cob"] * 1000, 1), float(n[k]), round(c["phi_barra"], 1)]
         foto(f"dim_{k}")
 
 
@@ -407,6 +421,10 @@ def rodar(c, r, pasta, log=print):
             g.fechar()
     x = ler(G.ler_relatorio(arq))
     conferir_entrada(c, x)
+    pedidas = barras(c, r)
+    for k, s in x["concreto"].items():
+        if s["barras"] and k in pedidas and s["barras"][:2] != [pedidas[k], round(c["phi_barra"], 1)]:
+            raise ErroGeo5(f"O GEO5 ficou com outras barras na seção {k}: {s['barras'][0]:g} φ {s['barras'][1]:g} mm, e não {pedidas[k]} φ {c['phi_barra']:g} mm")
     x.update(fotos=fotos, pasta=str(pasta), R=R, comparacao=comparar(r, x, R))
     return x
 
