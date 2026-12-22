@@ -40,7 +40,7 @@ def abrir(g, quadro):
                 if not g.main.is_enabled():
                     break
                 try:
-                    q = sub(g, LEGENDA[quadro])
+                    q = sub(g, LEGENDA[quadro], 0.5)
                     time.sleep(0.4)
                     return q
                 except ErroGeo5:
@@ -49,17 +49,34 @@ def abrir(g, quadro):
     raise ErroGeo5(f"O quadro {LEGENDA[quadro]} do Cantilever Wall não abriu")
 
 
+def _repetir(f, espera=6):
+    """O GEO5 recria os controles ao redesenhar o quadro: a leitura no meio disso falha e é repetida."""
+    t0 = time.time()
+    while True:
+        try:
+            return f()
+        except ErroGeo5:
+            if time.time() - t0 > espera:
+                raise
+        except Exception as e:  # noqa: BLE001
+            if type(e).__name__ not in ("InvalidWindowHandle", "ElementNotFoundError", "error") or time.time() - t0 > espera:
+                raise
+        time.sleep(0.3)
+
+
 def visiveis(janela, classe):
-    return sorted([c for c in janela.descendants() if c.class_name() == classe and c.is_visible()],
-                  key=lambda c: (c.rectangle().top, c.rectangle().left))
+    return _repetir(lambda: sorted([c for c in janela.descendants() if c.class_name() == classe and c.is_visible()],
+                                   key=lambda c: (c.rectangle().top, c.rectangle().left)))
 
 
-def sub(g, inicio):
+def sub(g, inicio, espera=6):
     """O quadro aberto na parte de baixo (TSubForm...), pela legenda."""
-    for c in g.main.descendants():
-        if c.is_visible() and c.class_name().lower().startswith("tsubform") and c.window_text().strip() == inicio:
-            return c
-    raise ErroGeo5(f"O quadro {inicio} não abriu")
+    def achar():
+        for c in g.main.descendants():
+            if c.is_visible() and c.class_name().lower().startswith("tsubform") and c.window_text().strip() == inicio:
+                return c
+        raise ErroGeo5(f"O quadro {inicio} não abriu")
+    return _repetir(achar, espera)
 
 
 def _mostrado(campo):
@@ -100,9 +117,14 @@ def forma(quadro, k):
 def conferir_erro(g):
     m = g._visivel("TMsgBox")
     if m is not None:
+        try:                                                # o texto da mensagem é desenhado: guarda a imagem
+            from .foto import foto
+            foto(m.handle, str(getattr(g, "pasta", None) or ".") + "/geo5_mensagem.png")
+        except Exception:  # noqa: BLE001
+            pass
         txt = " ".join(c.window_text() for c in m.descendants() if c.window_text()).strip()
         g._responder(m, ("OK",))
-        raise ErroGeo5(f"O GEO5 recusou um valor: {txt[:300]}")
+        raise ErroGeo5(f"O GEO5 recusou um valor ({txt[:200]}); a mensagem está em geo5_mensagem.png")
 
 
 def geometria(g, forma_n, v):
@@ -141,22 +163,32 @@ def material(g, c, foto=lambda n: None):
     digitar(visiveis(q, "TEnvTextInputControl")[0], c["gamma_conc"])
     botoes = lambda: sorted([b for b in visiveis(sub(g, "Material"), "TEnvButton") if b.window_text().replace("&", "") == "User def."], key=lambda b: b.rectangle().left)
     for i, nome, v in ((0, f"C{c['fck']:g}", c["fck"]), (1, f"CA-{c['fyk'] / 10:g}", c["fyk"])):
-        botoes()[i].click()
-        d = _dialogo(g, "TFmDlgMaterialNum")
-        rec = [x for x in visiveis(d, "TEnvCheckBox") if "Recalculate" in x.window_text()]
-        if rec:                                                          # fct,m e Ecm acompanham o fck
-            rec[0].click()
-            time.sleep(0.3)
-        n = visiveis(d, "TEnvTextInputControl")[0]
-        n.click()
-        n.type_keys("^a{BACKSPACE}" + nome.replace(".", ",") + "{TAB}", set_foreground=True)
-        time.sleep(0.5)
-        cel = visiveis(d, "TEnvCellTextInputControl") or visiveis(d, "TEnvTextInputControl")[1:]
-        cel[0].type_keys("^a{BACKSPACE}" + f"{v:.2f}".replace(".", ",") + "{ENTER}", set_foreground=True)
-        time.sleep(0.5)
-        foto(f"material_{i}")
-        if d.is_visible():
-            _ok(g, d)
+        for tentativa in range(5):                                       # abre, confere o valor gravado e só redigita se faltar
+            _repetir(lambda: botoes()[i].click())
+            d = _dialogo(g, "TFmDlgMaterialNum")
+            rec = [x for x in visiveis(d, "TEnvCheckBox") if "Recalculate" in x.window_text()]
+            n = visiveis(d, "TEnvTextInputControl")[0]
+            n.click()
+            n.type_keys("^a{BACKSPACE}" + nome.replace(".", ",") + "{TAB}", set_foreground=True)
+            time.sleep(0.6)
+            lido = [x.window_text() for x in visiveis(d, "TEnvCellTextInput")] or [x.window_text() for x in visiveis(d, "TEnvTextInputEx")[1:]]
+            foto(f"material_{i}")
+            if lido and abs(_n(lido[0]) - v) < 0.01:
+                _ok(g, d)
+                break
+            if rec and tentativa == 0:                                   # fct,m e Ecm acompanham o fck
+                rec[0].click()
+                time.sleep(0.4)
+                n.click()
+                n.type_keys("{TAB}", set_foreground=True)
+                time.sleep(0.4)
+            cel = visiveis(d, "TEnvCellTextInputControl") or visiveis(d, "TEnvTextInputControl")[1:]
+            cel[0].type_keys("^a{BACKSPACE}" + f"{v:.2f}".replace(".", ",") + "{TAB}", set_foreground=True)
+            time.sleep(0.6)
+            if d.is_visible():
+                _ok(g, d)
+        else:
+            raise ErroGeo5(f"O GEO5 não aceitou {nome} no quadro Material (ficou {lido})")
 
 
 def terreno(g, c):
@@ -264,7 +296,7 @@ def rodar(c, r, pasta, log=print):
     R = min(x["R"] for x in r["combinacoes"])
     with trava.usar(log):
         g = abrir_modulo(c, pasta, log)
-        fotos = {}
+        g.pasta, fotos = pasta, {}
 
         def foto(nome):
             try:
@@ -277,6 +309,8 @@ def rodar(c, r, pasta, log=print):
             preencher(g, c)
             foto("frente")
             log("Calculando")
+            abrir(g, "verification")                        # Bearing cap. e Dimensioning só calculam depois dela
+            conferir_erro(g)
             q = abrir(g, "bearing")
             lista(visiveis(q, "TEnvDropDown")[0], 0)
             digitar(visiveis(sub(g, "Bearing cap."), "TEnvTextInputControl")[0], round(R, 2))

@@ -1,5 +1,5 @@
 """Vários casos no Cantilever Wall: cálculo manual contra GEO5. Uso: python testes_geo5/lote.py <pasta> [nomes]"""
-import json, sys, traceback
+import json, warnings, sys, traceback
 from pathlib import Path
 AQ = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQ.parent)]
@@ -8,6 +8,7 @@ from muro import memoria
 from muro.calculo import calcular
 from muro.caso import normalizar
 from muro.geo5 import cantilever as K
+warnings.filterwarnings("ignore")
 S = AQ / sys.argv[1]
 B = json.loads((AQ.parent / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
 g = dict(k=.25, h=3.6, h1=1.2, h2=.3, xx=.4, z1=.1, z2=.2, v1=.7, v2=2.3, v3=.4, x1=.8, x2=.4, x3=.3, k1=.5, shank=.45, s1=20, s2=18)

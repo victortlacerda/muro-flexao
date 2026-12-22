@@ -143,6 +143,8 @@ def html(c, r, geo5=None):
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
             "A comparação é com a situação de sobrecarga em todo o terreno. O GEO5 desconta do empuxo a resistência do solo da frente; o cálculo manual "
             "a soma ao lado resistente. No dimensionamento, o GEO5 não majora o momento da parede e usa 1,4 na ponta e no talão, e a tabela segue isso.")
+        if c["forma"] in (5, 6):
+            d.p("No muro com console, o GEO5 aplica o empuxo deslocado do comprimento v3 para a frente do plano da cunha. Por isso o momento resistente dele sai menor.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),
               [(x["nome"], br(x["manual"]), br(x["geo5"]), br((x["manual"] / x["geo5"] - 1) * 100, 1) + "%" if x["geo5"] else "–") for x in geo5["comparacao"]])
         d.tab("Forças lidas no relatório do GEO5", ("Ação", "Horizontal (kN/m)", "z (m)", "Vertical (kN/m)", "x (m)"),

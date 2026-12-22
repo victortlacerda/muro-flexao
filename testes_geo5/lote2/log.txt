@@ -1,0 +1,49 @@
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+
+== exemplo
+  Empuxo horizontal, sem o solo da frente (kN/m)         54.040   56.160   -3.8%
+  Força normal na base (kN/m)                           248.230  246.000    0.9%
+  Momento resistente (kN·m/m)                           482.426  474.430    1.7%
+  Momento de tombamento (kN·m/m)                         87.034   87.750   -0.8%
+  FS ao tombamento                                        5.543    5.410    2.5%
+  FS ao deslizamento                                      1.844    1.800    2.4%
+  Excentricidade e/B                                      0.032    0.038  -14.7%
+  Tensão na base σ (kPa)                                 78.071   78.250   -0.2%
+  FS da base, com o mesmo R                               9.839    9.820    0.2%
+  Momento característico na parede (kN·m/m)             102.037  101.470    0.6%
+  Momento de cálculo na ponta (kN·m/m)                   25.814   26.230   -1.6%
+  Momento de cálculo no talão (kN·m/m)                   76.825   75.240    2.1%
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+
+== console
+  Empuxo horizontal, sem o solo da frente (kN/m)         54.040   56.160   -3.8%
+  Força normal na base (kN/m)                           244.556  242.400    0.9%
+  Momento resistente (kN·m/m)                           487.272  445.040    9.5%
+  Momento de tombamento (kN·m/m)                         87.034   87.750   -0.8%
+  FS ao tombamento                                        5.599    5.070   10.4%
+  FS ao deslizamento                                      1.817    1.770    2.7%
+  Excentricidade e/B                                      0.024    0.070  -66.0%
+  Tensão na base σ (kPa)                                 74.858   82.230   -9.0%
+  FS da base, com o mesmo R                              10.383    9.450    9.9%
+  Momento característico na parede (kN·m/m)             102.037   94.120    8.4%
+  Momento de cálculo na ponta (kN·m/m)                   24.039   30.970  -22.4%
+  Momento de cálculo no talão (kN·m/m)                   74.407   63.150   17.8%
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+C:\Users\User\AppData\Local\Programs\Python\Python312\Lib\site-packages\pywinauto\application.py:1085: UserWarning: 32-bit application should be automated using 32-bit Python (you use 64-bit Python)
+  warnings.warn(
+
+== em_L FALHOU: O Cantilever Wall ficou com fck = 20.0 MPa, e não 25.0
+Traceback (most recent call last):
+  File "C:\Users\User\muro-flexao\muro\geo5\cantilever.py", line 322, in rodar
+    conferir_entrada(c, x)
+  File "C:\Users\User\muro-flexao\muro\geo5\cantilever.py", line 384, in conferir_entrada
+    raise ErroGeo5(f"O Cantilever Wall ficou com {k} = {x[k]} MPa, e não {c[k]}")
+muro.geo5.driver.ErroGeo5: O Cantilever Wall ficou com fck = 20.0 MPa, e não 25.0
+FIM
