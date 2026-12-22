@@ -158,6 +158,9 @@ def html(c, r, geo5=None):
         if c["zw"] < c["geo"]["zd"]:
             d.p("Com água atrás do muro, o GEO5 usa o peso submerso da terra sobre o talão e ainda desconta a subpressão, sem somar o peso da água "
                 "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores, e o momento no talão, maior.")
+        if any(v["F"] < 0 for v in r["verticais"]):
+            d.p("Com o terreno descendo atrás do muro, o FS ao tombamento do cálculo manual pode sair até cerca de 10% acima do GEO5, embora a diferença entre momento "
+                "resistente e de tombamento seja praticamente a mesma. Cada método reparte as parcelas do empuxo de um jeito. Use o menor dos dois.")
         if c["forma"] == 16:
             d.p("Nesta forma o GEO5 não verifica o talão e atribui à ponta todo o momento da parede. O cálculo manual reparte o momento entre a ponta e o talão, "
                 "e por isso as duas não entram na tabela.")
