@@ -1,0 +1,78 @@
+"""Interface local em http://127.0.0.1:porta (só este computador)."""
+from __future__ import annotations
+
+import json
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import croqui, fluxo
+from .calculo import calcular
+from .caso import CAMADA, CAMPOS, ErroCaso, normalizar
+
+RAIZ = Path(__file__).resolve().parent.parent
+ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript")}
+
+
+class Tratador(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _envia(self, b, tipo="application/json", cod=200):
+        if not isinstance(b, bytes):
+            # JSON não tem infinito: vai como null e a tela mostra ∞
+            b = json.dumps(json.loads(json.dumps(b), parse_constant=lambda _: None), ensure_ascii=False).encode("utf-8")
+        self.send_response(cod)
+        self.send_header("Content-Type", tipo + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _local(self):
+        """Recusa pedidos vindos de outros sites abertos no navegador."""
+        porta = self.server.server_address[1]
+        ok = {f"127.0.0.1:{porta}", f"localhost:{porta}"}
+        o = self.headers.get("Origin")
+        return self.headers.get("Host") in ok and (o is None or urlparse(o).netloc in ok)
+
+    def do_GET(self):
+        p = urlparse(self.path).path
+        if not self._local():
+            return self.send_error(403)
+        if p in ESTATICOS:
+            nome, tipo = ESTATICOS[p]
+            return self._envia((RAIZ / "interface" / nome).read_bytes(), tipo)
+        if p == "/api/campos":
+            ex = json.loads((RAIZ / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
+            return self._envia({"campos": CAMPOS, "camada": CAMADA, "exemplo": ex})
+        if p.startswith("/memoria/"):
+            arq = (fluxo.RESULTADOS / p[9:] / "memoria.html").resolve()
+            if arq.is_relative_to(fluxo.RESULTADOS.resolve()) and arq.is_file():
+                return self._envia(arq.read_bytes(), "text/html")
+        self.send_error(404)
+
+    def do_POST(self):
+        if not self._local():
+            return self.send_error(403)
+        try:
+            d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            p = urlparse(self.path).path
+            if p == "/api/calcular":
+                c = normalizar(d)
+                r = calcular(c)
+                return self._envia({"resultado": r, "croqui": croqui.secao(c, r)})
+            if p == "/api/memoria":
+                return self._envia({"url": "/memoria/" + Path(fluxo.executar(d)["pasta"]).name})
+        except (ErroCaso, ValueError, TypeError, AttributeError) as e:
+            return self._envia({"erro": str(e)}, cod=400)
+        self.send_error(404)
+
+
+def servir(porta=8791, abrir=True):
+    srv = ThreadingHTTPServer(("127.0.0.1", porta), Tratador)
+    url = f"http://127.0.0.1:{porta}/"
+    print(f"Muro de flexão: {url} (feche esta janela para encerrar)")
+    if abrir:
+        webbrowser.open(url)
+    srv.serve_forever()
