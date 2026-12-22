@@ -16,8 +16,8 @@ Uso:
 ## Hipóteses do cálculo manual
 
 - A terra entre o tardoz e o plano vertical do fim do talão trabalha com o muro.
-- Empuxo ativo de Rankine nesse plano. Terreno que não é horizontal entra por uma inclinação equivalente β: a maior
-  inclinação média até os pontos entre uma e duas alturas do plano para trás. Terreno que só desce: β = 0.
+- Empuxo ativo nesse plano: Rankine com terreno horizontal ou de inclinação única; com terreno quebrado, a maior cunha
+  plana sobre o terreno real (`muro/cunha.py`), comparada com uma busca independente em `testes/cunha.py`.
 - Base com dente ou inclinada: a base de cálculo vai da ponta ao ponto mais fundo no fim do talão.
 - Com sobrecarga, são verificadas duas situações (só atrás do talão e em todo o terreno); vale o menor FS.
 - Capacidade de carga por Vesić, ou informada pelo usuário.

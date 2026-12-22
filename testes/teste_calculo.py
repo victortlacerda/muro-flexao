@@ -66,3 +66,17 @@ for kw in ({"delta_base": ""}, {"FS_base": ""}, {"muro": {"k": ""}}, {"terreno_t
     except ErroCaso: pass
 r = calcular(normalizar(base))
 print("FS", {k: round(v, 3) for k, v in r["FS"].items()}, "Ea", round(r["Ea"], 2)); print(n, "combinações de muro e terreno; todos os testes passaram")
+# 9. cunha com camadas, água e coesão em terreno horizontal = Rankine (abaixo da zona de tração)
+from muro.cunha import Cunha
+from muro.calculo import Perfil
+cc = normalizar(base)["camadas"]
+pf = Perfil(cc, 10, 0, 3.4, 10)
+cu = Cunha([(-1e9, 3, 18), (3, 3.4, 19), (3.4, 1e9, 10)], 10, [(0.0, 0.0)], 0.0, 0.0)
+for z in (1.0, 2.5, 3.2, 3.9):
+    cam = pf.camada(z); f = math.radians(cam["phi"])
+    s = (cu.maxima(z + .01, f, cam["c"])[0] - cu.maxima(z - .01, f, cam["c"])[0]) / .02
+    perto(s, pf.bruto("ativo", z, cam), 1e-3)
+# 10. o mesmo talude, uma vez sem fim e outra com a crista muito longe, dá o mesmo empuxo
+a = calcular(caso(camadas=um, terreno_tipo=2, terreno={"s": 3})); b = calcular(caso(camadas=um, terreno_tipo=3, terreno={"s": 3, "d": 60}))
+perto(a["Ea"], b["Ea"], 1e-3); perto(a["empuxos"]["ativo"]["y"], b["empuxos"]["ativo"]["y"], .01)
+print("cunha: confere com Rankine")

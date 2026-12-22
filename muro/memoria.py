@@ -67,18 +67,21 @@ def html(c, r, geo5=None):
              ("Capacidade de carga última R", "calculada (seção 6)" if c["R_base"] is None else br(c["R_base"], 1) + " kPa", "valor último, sem dividir pelo FS"),
              ("Empuxo no dimensionamento da parede", c["empuxo_parede"], "escolhido na entrada")])
     d.tab("Solos", ("Camada", "Esp. (m)", "γ (kN/m³)", "γsat (kN/m³)", "φ (°)", "c (kPa)", "Ka", "K0"),
-          [(m["nome"], br(m["espessura"]), br(m["gamma"], 1), br(m["gamma_sat"], 1), br(m["phi"], 1), br(m["c"], 1), br(k["Ka"], 3), br(k["K0"], 3))
+          [(m["nome"], br(m["espessura"]), br(m["gamma"], 1), br(m["gamma_sat"], 1), br(m["phi"], 1), br(m["c"], 1), "–" if r["quebrado"] or k["Ka"] is None else br(k["Ka"], 3), br(k["K0"], 3))
            for m, k in zip(c["camadas"], r["coef"])])
     d.fig("Seção do muro, camadas e empuxos (em escala)", croqui.secao(c, r))
     d.fig("Vista tridimensional do muro e do terreno", croqui.vista3d(c))
     d.h("3 Empuxos")
-    d.p("O empuxo ativo é o de Rankine, no plano vertical que passa pelo fim do talão. A terra sobre o talão "
+    d.p("O empuxo ativo age no plano vertical que passa pelo fim do talão. A terra sobre o talão "
         "trabalha com o muro. Onde a coesão daria tração, a tensão é tomada igual a zero.")
-    if c["terreno_tipo"] != 1:
-        d.p("O terreno não é horizontal. Ele entra no empuxo por uma inclinação equivalente β: a maior inclinação média entre o plano do empuxo "
-            "e os pontos do terreno situados de uma a duas alturas do plano para trás; quando o terreno só desce, β = 0. "
-            f"Aqui, β = {br(r['beta'], 1)}°. É uma simplificação do cálculo manual; o GEO5 usa o terreno quebrado.")
-    d.eq("Ka = cos β·[cos β − √(cos²β − cos²φ)] / [cos β + √(cos²β − cos²φ)]" if r["beta"] > 1e-6 else "Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
+    if r["quebrado"]:
+        d.p("O terreno atrás do muro é quebrado. O empuxo é o da maior cunha plana sobre o terreno real, testada em todas as inclinações θ, "
+            f"com o φ e o c da camada de cada profundidade. A força age inclinada de δ = {br(r['beta'], 1)}°, a maior inclinação média do terreno "
+            "entre uma e duas alturas do plano para trás. A tensão média de cada trecho é a variação do empuxo dividida pela altura do trecho.")
+        d.eq("P(z) = máx [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)", "σ'a = ΔP/Δz ≥ 0", "u = γw·(z − zw)")
+        d.p("Se a parede é dimensionada em repouso, a tensão ativa da cunha sem coesão é multiplicada por K0/Ka.")
+    else:
+        d.eq("Ka = cos β·[cos β − √(cos²β − cos²φ)] / [cos β + √(cos²β − cos²φ)]" if r["beta"] > 1e-6 else "Ka = tan²(45° − φ/2)", "σ'v = q + Σγ·Δz − u", "σ'a = Ka·σ'v − 2c·√Ka ≥ 0", "u = γw·(z − zw)")
     d.tab("Tensões do empuxo ativo por trecho", ("De z (m)", "σ'a (kPa)", "Até z (m)", "σ'a (kPa)", "Força (kN/m)"),
           [(br(a), br(sa), br(b), br(sb), br((sa + sb) / 2 * (b - a))) for a, sa, b, sb in r["diagramas"]["ativo"]])
     nomes = {"ativo": "Empuxo ativo", "agua": "Água atrás", "agua_frente": "Água na frente", "frente": "Solo na frente"}

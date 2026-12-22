@@ -1,8 +1,8 @@
 """Estabilidade externa do muro de flexão, por metro, para qualquer forma de muro e de terreno.
 
 * A terra entre o tardoz e o plano vertical que passa pelo fim do talão trabalha com o muro.
-* O empuxo ativo age nesse plano, por Rankine com terreno inclinado de β. Em terreno quebrado, β é a maior inclinação
-  média entre o plano e os pontos do terreno que ficam de 1 a 2 vezes a altura do plano para trás (descida: β = 0).
+* O empuxo ativo age nesse plano. Terreno horizontal ou de inclinação única: Rankine. Terreno quebrado: maior cunha
+  plana sobre o terreno real (cunha.py).
 * Pesos totais (γsat abaixo do NA); a água entra à parte, com empuxos e subpressão linear.
 * Base com dente ou inclinada: a base de cálculo é a reta da ponta até o fundo no fim do talão.
 """
@@ -12,6 +12,7 @@ import math
 
 from . import formas as F
 from .caso import SEM_AGUA, ErroCaso
+from .cunha import Cunha
 
 EPS = 1e-9
 
@@ -44,9 +45,13 @@ def faixa(p, za, zb):
 
 
 class Perfil:
-    """Coluna de solo abaixo da superfície z0 (cota absoluta), com terreno inclinado de beta."""
+    """Coluna de solo abaixo da superfície z0 (cota absoluta). beta: inclinação do terreno e do empuxo.
+    quebrado: (pontos com x = 0 na coluna, inclinação final) se o terreno atrás não for um plano só."""
 
-    def __init__(self, camadas, q, z0, zw, gw, beta=0.0):
+    def __init__(self, camadas, q, z0, zw, gw, beta=0.0, quebrado=None):
+        if quebrado:                                         # δ do plano não passa do menor φ
+            beta = min(beta, *(math.radians(cm["phi"]) for cm in camadas))
+        self.quebrado, self._tr = quebrado, {}
         self.q, self.z0, self.zw, self.gw, self.beta = q, z0, zw, gw, beta
         self.cams, z, cb = [], 0.0, math.cos(beta)
         for i, cm in enumerate(camadas):
@@ -92,6 +97,8 @@ class Perfil:
 
     def trechos(self, tipo, z1):
         """Trechos lineares (za, σa, zb, σb) da superfície até z1, sem tração."""
+        if self.quebrado and tipo != "passivo":
+            return self._trechos_cunha(tipo, z1)
         a0 = self.z0
         zs = sorted({a0, z1} | {c["z1"] for c in self.cams if a0 < c["z1"] < z1} | ({self.zw} if a0 < self.zw < z1 else set()))
         out = []
@@ -103,6 +110,29 @@ class Perfil:
                 out += [(a, max(sa, 0), zr, 0.0), (zr, 0.0, b, max(sb, 0))]
             else:
                 out.append((a, max(sa, 0), b, max(sb, 0)))
+        return out
+
+    def _trechos_cunha(self, tipo, z1, n=10):
+        """Terreno quebrado. Repouso: a tensão ativa da cunha sem coesão vezes K0/Ka, que com terreno horizontal dá K0·σ'v."""
+        if (tipo, z1) in self._tr:
+            return self._tr[tipo, z1]
+        faixas = []
+        for c in self.cams:
+            corte = min(max(self.zw, c["z0"]), c["z1"])
+            faixas += [(c["z0"], corte, c["gamma"]), (corte, c["z1"], c["gamma_sat"] - self.gw)]
+        cu = Cunha([f for f in faixas if f[1] > f[0]], self.q, self.quebrado[0], self.quebrado[1], self.beta)
+        zs = sorted({self.z0, z1} | {c["z1"] for c in self.cams if self.z0 < c["z1"] < z1} | ({self.zw} if self.z0 < self.zw < z1 else set()))
+        out = []
+        for a, b in zip(zs, zs[1:]):
+            cam = self.camada((a + b) / 2)
+            f = math.radians(cam["phi"])
+            coes, k = (cam["c"], 1.0) if tipo == "ativo" else (0.0, (1 - math.sin(f)) * math.tan(math.pi / 4 + f / 2) ** 2)
+            nos = [a + (b - a) * i / n for i in range(n + 1)]
+            P = [cu.maxima(z, f, coes)[0] for z in nos]     # tensão média do trecho = ΔP/Δz: a soma é o empuxo da cunha
+            for za, zb, pa, pb in zip(nos, nos[1:], P, P[1:]):
+                sg = max(k * (pb - pa) / (zb - za), 0.0)
+                out.append((za, sg, zb, sg))
+        self._tr[tipo, z1] = out
         return out
 
     def trechos_agua(self, z1):
@@ -150,10 +180,20 @@ def modelo(c):
     if g["tras"][-2][0] < B - EPS:
         abaixo.append((B, topo_talao))
     solo = ter + abaixo[::-1]
-    beta = beta_eq(cota, B, g["zd"] - zs)
-    return dict(g, xs=xs, zs=zs, cota=cota, ter=ter, solo=solo, beta=beta, pts_terreno=pts, m_terreno=m,
-                plano=Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta),
-                parede=Perfil(c["camadas"], c["q"], ht, c["zw"], c["gamma_w"], beta_eq(cota, xs, g["hs"] - ht)))
+
+    def atras(x, z0, H):
+        """(β, terreno quebrado ou None) visto da vertical x."""
+        r = [(0.0, z0)] + [(xs + a - x, ht + b) for a, b in pts if xs + a > x + EPS]
+        if len(r) == 1:
+            return math.atan(-m), None
+        if all(abs(b - z0) < EPS for _, b in r) and abs(m) < EPS:
+            return 0.0, None
+        return beta_eq(cota, x, H), (r, m)
+    beta, qb = atras(B, zs, g["zd"] - zs)
+    beta_p, qb_p = atras(xs, ht, g["hs"] - ht)
+    plano = Perfil(c["camadas"], c["q"], zs, c["zw"], c["gamma_w"], beta, qb)
+    return dict(g, xs=xs, zs=zs, cota=cota, ter=ter, solo=solo, beta=plano.beta, pts_terreno=pts, m_terreno=m, plano=plano,
+                parede=Perfil(c["camadas"], c["q"], ht, c["zw"], c["gamma_w"], beta_p, qb_p))
 
 
 def _sapata(N, e, B):
@@ -281,7 +321,7 @@ def calcular(c):
     comb = [_verificar(c, md, V, emp, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
     pior = {k: min(x["FS"][k] for x in comb) for k in ("tombamento", "deslizamento", "base")}
     from .concreto import dimensionar
-    r = {"verticais": V, "empuxos": emp, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "combinacoes": comb, "FS": pior,
+    r = {"verticais": V, "empuxos": emp, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "quebrado": bool(md["plano"].quebrado), "combinacoes": comb, "FS": pior,
          "ok": {k: all(x["ok"][k] for x in comb) for k in pior},
          "coef": [{k: cm[k] for k in ("nome", "phi", "c", "Ka", "K0", "Kp")} for cm in md["plano"].cams],
          "diagramas": {"ativo": tr, "agua": md["plano"].trechos_agua(zd)}}

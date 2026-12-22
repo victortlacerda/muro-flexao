@@ -1,0 +1,85 @@
+"""Empuxo ativo com terreno quebrado, pela maior cunha plana (Coulomb), com camadas horizontais, NA e sobrecarga.
+
+Na profundidade z, com φ e c da camada em que z está:
+    P(z) = máx em θ de [W·sen(θ − φ) − c·L·cos φ] / cos(θ − φ − δ)
+W: peso efetivo da cunha entre o plano vertical, a reta inclinada de θ e o terreno, mais a sobrecarga; L: comprimento da reta.
+A tensão média de um trecho é ΔP/Δz. Com terreno horizontal e δ = 0, dá exatamente Rankine: Ka·σ'v − 2c·√Ka.
+"""
+from __future__ import annotations
+
+import math
+
+
+class Cunha:
+    def __init__(self, faixas, q, terreno, m, delta):
+        """faixas: [(z0, z1, γ efetivo)]; terreno: [(x, z)] com x = 0 no plano; m: dz/dx depois do último ponto."""
+        self.q, self.delta = q, delta
+        x, z = terreno[-1]
+        self.ter = list(terreno) + [(x + 1e4, z + m * 1e4)]
+        zr = min(p[1] for p in self.ter) - 1.0
+        self.nos, S, G, a = [], 0.0, 0.0, zr
+        for _, z1, g in faixas:
+            if z1 <= a:
+                continue
+            self.nos.append((a, S, G, g))
+            h = z1 - a
+            G += S * h + g * h * h / 2
+            S += g * h
+            a = z1
+
+    def _SG(self, z):
+        """Peso acumulado S(z) = ∫γ dz e sua integral G(z)."""
+        n = self.nos[0]
+        for k in self.nos:
+            if k[0] > z:
+                break
+            n = k
+        h = z - n[0]
+        return n[1] + n[3] * h, n[2] + n[1] * h + n[3] * h * h / 2
+
+    def P(self, z, t, tg, f, c):
+        x0, z0 = self.ter[0]
+        Wt, G0 = 0.0, self._SG(z)[1]                       # Wt: ∫S ao longo do terreno
+        for x1, z1 in self.ter[1:]:
+            f1 = z - x1 * tg - z1
+            sai = f1 <= 0
+            if sai:
+                f0 = z - x0 * tg - z0
+                k = f0 / (f0 - f1) if f0 > f1 else 0.0
+                x1, z1 = x0 + k * (x1 - x0), z0 + k * (z1 - z0)
+            dx = x1 - x0
+            if dx > 0:
+                Sa, Ga = self._SG(z0)
+                if abs(z1 - z0) < 1e-9:
+                    Wt += Sa * dx
+                else:
+                    Wt += (self._SG(z1)[1] - Ga) * dx / (z1 - z0)
+            if sai:
+                ze = z - x1 * tg
+                W = (G0 - self._SG(ze)[1]) / tg - Wt + self.q * x1
+                return (W * math.sin(t - f) - c * x1 / math.cos(t) * math.cos(f)) / math.cos(t - f - self.delta)
+            x0, z0 = x1, z1
+        return -math.inf                                   # a reta não sai do terreno (talude mais íngreme que θ)
+
+    def maxima(self, z, f, c, n=90):
+        """(P, θ) da cunha crítica com o vértice na profundidade z."""
+        if z <= self.ter[0][1] + 1e-12:
+            return 0.0, math.pi / 4 + f / 2
+        fim = min(math.pi / 2, math.pi / 2 + f + self.delta) - 1e-4
+        ini = max(f + 1e-4, 0.02)
+        F = lambda t: self.P(z, t, math.tan(t), f, c)
+        quebras = [math.atan2(z - b, a) for a, b in self.ter[1:-1] if a > 0]
+        ts = sorted([ini + (fim - ini) * i / n for i in range(n + 1)] + [q for q in quebras if ini < q < fim])
+        vs = [F(t) for t in ts]
+        i = max(range(len(ts)), key=vs.__getitem__)
+        best = (vs[i], ts[i])
+        for a, b in ((ts[max(i - 1, 0)], ts[i]), (ts[i], ts[min(i + 1, len(ts) - 1)])):     # refino de cada lado
+            for _ in range(28):
+                p, r = a + (b - a) / 3, b - (b - a) / 3
+                if F(p) < F(r):
+                    a = p
+                else:
+                    b = r
+            t = (a + b) / 2
+            best = max(best, (F(t), t))
+        return best
