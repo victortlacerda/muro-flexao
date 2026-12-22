@@ -33,4 +33,5 @@ Diferenças de método, também explicadas na memória:
 - **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente.
 - **Terreno com trecho de 0 m:** o GEO5 não aceita nas formas prontas; o app usa a tabela de pontos (forma 11).
 - **Repouso com terreno quebrado:** tensão ativa da cunha vezes K0/Ka, os dois com a inclinação β.
-- **Terreno que desce atrás do muro:** a terra mais alta sobre o talão entra no empuxo, e a parcela vertical para cima é descontada do peso. Em dois casos no GEO5, o FS ao deslizamento manual ficou 4 a 5% abaixo; o de tombamento, 8 a 9% acima; o momento na parede, 1 a 7% abaixo. Nesse terreno, use o resultado mais desfavorável dos dois.
+- **Terreno que desce atrás do muro:** a terra mais alta sobre o talão entra no empuxo, e a parcela vertical para cima é descontada do peso.
+- **Plano inclinado do talão (`muro/plano.py`):** o tombamento e o deslizamento também são calculados pelo método do GEO5, e vale o menor FS. A regra do ângulo e as funções vêm do app do muro de gravidade.

@@ -20,7 +20,7 @@ perto(a["F"], 18 * 16 / 2 / 3); perto(a["y"], 4 / 3)
 Wm = 25 * (.2 * 3.6 + .2 * 3.6 / 2 + 2.8 * .4); Wt = 18 * (3.6 * 1.7 + .2 * 3.6 / 2)
 Mm = 25 * (.72 * .8 + .36 * (.9 + .2 / 3) + 1.12 * 1.4) + 18 * (3.6 * 1.7 * 1.95 + .36 * (.9 + .4 / 3))
 perto(sum(v["F"] for v in r["verticais"]), Wm + Wt); perto(sum(v["M"] for v in r["verticais"]), Mm)
-perto(r["FS"]["tombamento"], Mm / (48 * 4 / 3)); perto(r["FS"]["deslizamento"], (Wm + Wt) * math.tan(math.radians(21.3)) / 48)
+fv = r["combinacoes"][-1]["FS_vertical"]; perto(fv["tombamento"], Mm / (48 * 4 / 3)); perto(fv["deslizamento"], (Wm + Wt) * math.tan(math.radians(21.3)) / 48)
 # 2. água
 r = calcular(caso(camadas=um, q=0, zw=1.0, zwf=3.2)); cb = r["combinacoes"][0]
 perto(r["empuxos"]["agua"]["F"], 45); perto(cb["U"], (30 + 8) / 2 * 2.8)
@@ -86,3 +86,10 @@ _f = lambda **k: calcular(normalizar({**json.loads((Path(__file__).resolve().par
 _d = _f(terreno_tipo=8, terreno=dict(x1=1, x2=1.5, z1=.75)); _p = _f(terreno_h=.75, hf=.8)
 assert _d["Ea"] > _p["Ea"] * 1.05 and any(v["F"] < 0 for v in _d["verticais"]), "terreno que desce sobre o talão"
 print("terreno que desce: confere")
+# plano inclinado do talão: peso da terra, força normal e FS dos relatórios do GEO5 (exemplo com q = 10 e com o terreno descendo)
+_b = json.loads((R / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
+for k, N, ft in (({}, 246.0, 5.41), (dict(terreno_tipo=8, terreno=dict(x1=1, x2=1.5, z1=.75), ff_solo="Areia",
+    camadas=[dict(um[0], nome="Areia", phi=32)]), 222.3, 6.79)):
+    p = calcular(normalizar({**_b, **k}))["combinacoes"][-1]["plano"]
+    perto(p["N"], N, 2e-3); perto(p["FS"]["tombamento"], ft, 1.5e-2)
+print("plano inclinado: confere com o GEO5")

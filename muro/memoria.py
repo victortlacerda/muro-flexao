@@ -105,7 +105,7 @@ def html(c, r, geo5=None):
         inc = abs(cb["alfa"]) > 1e-9
         L = cb["L"]
         eqs = [f"V = ΣV − U = {br(cb['W'])} − {br(cb['U'])} = {br(cb['V'])} kN/m   (U = subpressão)",
-               f"FS tombamento = M_res / M_tomb = {br(cb['M_res'])} / {br(cb['M_tomb'])} = {br(cb['FS']['tombamento'])}"]
+               f"FS tombamento = M_res / M_tomb = {br(cb['M_res'])} / {br(cb['M_tomb'])} = {br(cb.get('FS_vertical', cb['FS'])['tombamento'])}"]
         if inc:
             eqs += [f"H = {br(cb['Hs'])} kN/m; a base vai da ponta ao fundo no fim do talão, com α = {br(cb['alfa'], 1)}° e L = {br(L)} m",
                     f"N = V·cos α + H·sen α = {br(cb['N'])} kN/m;  T = H·cos α − V·sen α = {br(cb['T'])} kN/m"]
@@ -115,7 +115,7 @@ def html(c, r, geo5=None):
         if hz:
             plano_h = ["O FS acima é o do plano inclinado até o fundo do dente. No plano horizontal da base, com o solo da frente até o fundo do dente:",
                        f"FS = (V·tan δ + a·B' + S_frente) / H = {br(hz['H_res'])} / {br(hz['T'])} = {br(hz['FS'])}",
-                       f"FS deslizamento adotado, o menor dos dois = {br(cb['FS']['deslizamento'])}"]
+                       f"FS deslizamento, o menor dos dois = {br(cb.get('FS_vertical', cb['FS'])['deslizamento'])}"]
         eqs += [f"H_res = N·tan δ + a·B' + S_frente = {br(cb['R_atrito'])} + {br(cb['R_adesao'])} + {br(cb['R_frente'])} = {br(cb['H_res'])} kN/m",
                 f"FS deslizamento = H_res / T = {br(cb['H_res'])} / {br(max(cb['T'], 0))} = {br(cb['FS_plano_base'])}",
                 *plano_h,
@@ -123,6 +123,19 @@ def html(c, r, geo5=None):
                 f"σ = N / (B − 2|e|) = {br(cb['sigma'], 1)} kPa;  FS da base = R / σ = {br(cb['R'], 1)} / {br(cb['sigma'], 1)} = {br(cb['FS']['base'])}"]
         d.eq(*eqs)
         d.fig("Tensões de contato na base", croqui.tensoes(c, cb))
+    pi, fv = r["combinacoes"][-1]["plano"], r["combinacoes"][-1]["FS_vertical"]
+    d.h("Segundo método: plano inclinado que sobe do talão", 3)
+    d.p("O tombamento e o deslizamento, com a sobrecarga em todo o terreno, são refeitos pelo caminho do GEO5. A terra que trabalha com o muro vai só até um plano "
+        "que sobe do fim do talão para o lado da parede, e o empuxo de Coulomb age nesse plano com atrito φ. O ângulo do plano usa a inclinação da reta que vai do terreno "
+        "junto ao muro até o ponto em que o raio a 45° + φ/2, saindo do talão para trás, encontra o terreno.")
+    d.tab("Pressões no plano inclinado", ("Do z (m)", "Ao z (m)", "p no topo (kPa)", "p no pé (kPa)", "Parcela horizontal (kN/m)", "Parcela vertical (kN/m)"),
+          [tuple(br(t[k]) for k in ("z0", "z1", "p0", "p1", "Fx", "Fz")) for t in pi["linhas"]])
+    d.eq(f"Terra entre a parede e o plano = {br(pi['peso'])} kN/m;  empuxo = {br(pi['E'])} (horizontal) e {br(pi['Ev'])} (vertical) kN/m",
+         f"N = {br(pi['N'])} kN/m;  T = {br(max(pi['T'], 0))} kN/m",
+         f"FS tombamento = {br(pi['M_res'])} / {br(pi['M_tomb'])} = {br(pi['FS']['tombamento'])}",
+         f"FS deslizamento = {br(pi['H_res'])} / {br(max(pi['T'], 0))} = {br(pi['FS']['deslizamento'])}")
+    d.p(f"Vale o menor de cada um. Tombamento: {br(fv['tombamento'])} no plano vertical e {br(pi['FS']['tombamento'])} no inclinado. "
+        f"Deslizamento: {br(fv['deslizamento'])} e {br(pi['FS']['deslizamento'])}.")
     d.h("6 Capacidade de carga da fundação")
     if c["R_base"] is not None:
         d.p(f"R = {br(c['R_base'], 1)} kPa foi informado na entrada.")
@@ -154,19 +167,17 @@ def html(c, r, geo5=None):
     else:
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
             "A comparação é com a situação de sobrecarga em todo o terreno. O GEO5 desconta do empuxo a resistência do solo da frente; o cálculo manual "
-            "a soma ao lado resistente. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
+            "a soma ao lado resistente. Empuxo, força normal, momentos e os dois FS da tabela são os do plano inclinado, o mesmo método do GEO5; "
+            "excentricidade, tensão na base e concreto são os do plano vertical. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
         if c["zw"] < c["geo"]["zd"]:
             d.p("Com água atrás do muro, o GEO5 usa o peso submerso da terra sobre o talão e ainda desconta a subpressão, sem somar o peso da água "
                 "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores, e o momento no talão, maior.")
-        if any(v["F"] < 0 for v in r["verticais"]):
-            d.p("Com o terreno descendo atrás do muro, o FS ao tombamento do cálculo manual pode sair até cerca de 10% acima do GEO5, embora a diferença entre momento "
-                "resistente e de tombamento seja praticamente a mesma. Cada método reparte as parcelas do empuxo de um jeito. Use o menor dos dois.")
         if c["forma"] == 16:
             d.p("Nesta forma o GEO5 não verifica o talão e atribui à ponta todo o momento da parede. O cálculo manual reparte o momento entre a ponta e o talão, "
                 "e por isso as duas não entram na tabela.")
         if r["quebrado"]:
-            d.p("Com terreno quebrado, o GEO5 usa só o plano inclinado. O cálculo manual fica com o maior empuxo entre esse plano e o vertical, "
-                "e pode sair mais desfavorável.")
+            d.p("Com terreno quebrado, a tensão na base, a excentricidade e o concreto do cálculo manual usam o maior empuxo entre o plano vertical e o inclinado, "
+                "e podem sair mais desfavoráveis que os do GEO5.")
         if c["forma"] in (5, 6):
             d.p("No muro com console, o GEO5 aplica o empuxo deslocado do comprimento v3 para a frente do plano da cunha. Por isso o momento resistente dele sai menor.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),

@@ -13,6 +13,7 @@ import math
 from . import formas as F
 from .caso import SEM_AGUA, ErroCaso
 from .cunha import Cunha
+from .plano import resolver
 
 EPS = 1e-9
 
@@ -281,10 +282,49 @@ def _verificar(c, md, V, emp, com_q):
     if hor:
         fs["deslizamento"] = min(fs_inc, hor["FS"])
     lim = {"tombamento": c["FS_tomb"], "deslizamento": c["FS_desl"], "base": c["FS_base"]}
-    return {"horizontal": hor, "FS_plano_base": fs_inc, "com_q": com_q, "W": W, "U": U, "V": P, "Hs": Hs, "alfa": math.degrees(al), "L": L, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt,
+    return {"horizontal": hor, "FS_plano_base": fs_inc, "com_q": com_q, "W": W, "U": U, "Uh": Uh, "MU": MU, "V": P, "Hs": Hs, "alfa": math.degrees(al), "L": L, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt,
             "R_atrito": Rat, "R_adesao": Rad, "R_frente": Ep, "H_res": Rat + Rad + Ep, "e": e, "sigma": sig, "R": R, "capacidade": cap,
             "tensoes": _sapata(P, B / 2 - s * math.cos(al), B) if P > 0 else None, "FS": fs, "ok": {k: fs[k] >= lim[k] for k in fs},
             "u_talao": ut, "u_ponta": up}
+
+
+def _plano_inclinado(c, md, V, emp, cb):
+    """Segundo método, o do GEO5: a terra que trabalha com o muro vai só até o plano que sobe do talão para o lado da parede.
+    Sobrecarga em todo o terreno. cb: a mesma situação no plano vertical, de onde vêm a água, a subpressão e a base."""
+    pl = resolver(c, md)
+    B, zt = md["B"], md["zt"]
+    fv = [(v["F"], v["x"]) for v in V if v["id"] in ("muro", "ponta", "agua")]
+    peso = 0.0
+    for pol in pl["cunhas"]:
+        for cm in md["plano"].cams:
+            for za, zb, g in ((cm["z0"], min(cm["z1"], c["zw"]), cm["gamma"]), (max(cm["z0"], c["zw"]), cm["z1"], cm["gamma_sat"])):
+                p = faixa(pol, za, zb) if zb > za else []
+                a, x, _ = area(p) if p else (0.0, 0.0, 0.0)
+                if a > 1e-9:
+                    fv.append((g * a, x))
+                    peso += g * a
+    fv += [(t["Fz"], t["x"]) for t in pl["pressoes"]] + pl["agua"]
+    if c["q"] > 0 and pl["largura"] > 0:
+        fv.append((c["q"] * pl["largura"], md["xs"] + pl["largura"] / 2))
+    W, Mr = sum(f for f, _ in fv), sum(f * x for f, x in fv)
+    E = sum(t["Fx"] for t in pl["pressoes"])
+    Me = sum(t["Fx"] * (zt - t["z"]) for t in pl["pressoes"])
+    ag, dente = emp["agua"], len(md["base"]) > 2
+    if dente:                                                # plano horizontal da base; água até a base
+        ag = resultante(md["plano"].trechos_agua(zt), zt)
+    al = 0.0 if dente else math.radians(cb["alfa"])
+    P, Uh = W - cb["U"], cb["Uh"] if not dente else 0.0
+    Hs = E + ag["F"] - emp["agua_frente"]["F"] - Uh
+    N, T = P * math.cos(al) + Hs * math.sin(al), Hs * math.cos(al) - P * math.sin(al)
+    Mt = Me + emp["agua"]["M"] + cb["MU"]
+    Mres = Mr + emp["agua_frente"]["M"] + emp["frente"]["M"]
+    L = B if dente else cb["L"]
+    s = (Mr + emp["agua_frente"]["M"] - Mt) / N if N > 0 else 0.0
+    contato = min(max(L - 2 * abs(L / 2 - s), 0.0), L)
+    Hr = max(N, 0.0) * math.tan(math.radians(c["delta_base"])) + c["a_base"] * contato + (emp["horizontal"]["frente"] if dente else emp["frente"]["F"] * math.cos(al))
+    return {"peso": peso, "E": E, "Ev": sum(t["Fz"] for t in pl["pressoes"]), "Hs": Hs, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt, "H_res": Hr,
+            "FS": {"tombamento": Mres / Mt if Mt > EPS else math.inf, "deslizamento": Hr / T if T > EPS else math.inf},
+            "linhas": [{k: t[k] for k in ("z0", "z1", "p0", "p1", "Fx", "Fz")} for t in pl["pressoes"]]}
 
 
 def calcular(c):
@@ -348,6 +388,12 @@ def calcular(c):
                          + resultante(md["plano"].trechos_agua(zt), zt)["F"] - gw * hw ** 2 / 2}
     # duas situações: sobrecarga só atrás do talão (a pior para tombar e deslizar) e em todo o terreno
     comb = [_verificar(c, md, V, emp, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
+    ult = comb[-1]
+    pi = ult["plano"] = _plano_inclinado(c, md, V, emp, ult)
+    ult["FS_vertical"] = dict(ult["FS"])
+    for k, v in pi["FS"].items():
+        ult["FS"][k] = min(ult["FS"][k], v)
+        ult["ok"][k] = ult["FS"][k] >= {"tombamento": c["FS_tomb"], "deslizamento": c["FS_desl"]}[k]
     pior = {k: min(x["FS"][k] for x in comb) for k in ("tombamento", "deslizamento", "base")}
     from .concreto import dimensionar
     r = {"verticais": V, "empuxos": {k: v for k, v in emp.items() if k != "horizontal"}, "Ea": ea["F"], "beta": math.degrees(md["beta"]), "quebrado": bool(md["plano"].quebrado), "combinacoes": comb, "FS": pior,
