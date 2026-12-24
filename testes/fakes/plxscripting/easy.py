@@ -22,7 +22,7 @@ class Entrada:
         self.zera()
 
     def zera(self):
-        self.n, self.Soils, self.Interfaces, self.mats, self.ativo, self.ordem = {}, [], [], [], {}, []
+        self.n, self.Polygons, self.Soils, self.Interfaces, self.mats, self.ativo, self.ordem = {}, [], [], [], [], {}, []
         self.Project, self.SoilContour = Obj("Project"), Obj("SoilContour", initializerectangular=lambda *a: None)
         self.Water = Obj("Water", GlobalWaterLevel={})
         self.InitialPhase = self._fase("InitialPhase", None)
@@ -46,7 +46,7 @@ class Entrada:
     def gotomesh(self): pass
     def gotostages(self): pass
     def polygon(self, *p):
-        s = Obj(self._nome("Soil"), pts=p, Material={}); self.Soils.append(s); return [Obj(self._nome("Polygon")), s]
+        s = Obj(self._nome("Soil"), pts=p, Material={}, WaterConditions=Obj("W", Conditions={}, Level={})); self.Soils.append(s); q = Obj(self._nome("Polygon")); self.Polygons.append(q); return [q, s]
     def neginterface(self, a, b):
         i = Obj(self._nome("NegativeInterface"), a=a, b=b); self.Interfaces.append(i); return [Obj(self._nome("Line")), i]
     def lineload(self, a, b): return [Obj(self._nome("Line")), Obj(self._nome("LineLoad"), a=a, b=b)]

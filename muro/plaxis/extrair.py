@@ -96,20 +96,31 @@ def superficie(L, fase, geo):
     return sorted(out.items())
 
 
-def curva_msf(L, fase, geo):
+def _guardados(passos, pasta):
+    """O PLAXIS lista todos os passos, mas só guarda alguns (arquivos data.NNN); nos outros a leitura falha."""
+    tem = {int(q.suffix[1:]) for d in Path(pasta).glob("*.p2dxdat") for q in d.glob("data.*") if q.suffix[1:].isdigit()}
+    num = lambda st: int(str(valor(st.Name)).rsplit("_", 1)[1])
+    return [st for st in passos if num(st) in tem] if tem else passos
+
+
+def curva_msf(L, fase, geo, pasta):
     """ΣMsf × deslocamento total do topo do muro, por passo guardado."""
     tu, c, t0, falhas = L.tipo("Soil", "Utot"), [], time.time(), 0
     passos = list(fase.Steps)
-    for st in passos if len(passos) < 250 else passos[::2] + passos[-1:]:
+    passos = opcional(L.log, "passos guardados", lambda: _guardados(passos, pasta)) or passos
+    # o fim da curva vem primeiro: é ele que mostra se o ΣMsf estabilizou
+    n = max(len(passos) - 6, 0)                              # os outros vêm espalhados: se o tempo acabar, a curva fica inteira
+    for i in [*range(len(passos) - 1, n - 1, -1), *range(0, n, 3), *range(1, n, 3), *range(2, n, 3)]:
+        st = passos[i]
         if falhas > 4 or time.time() - t0 > 90:
             L.log.append(f"curva ΣMsf interrompida com {len(c)} de {len(passos)} passos")
             break
         try:
-            c.append((L.ponto(st, tu, tuple(geo["topo"])) * 1e3, float(valor(tentar(L.log, "ΣMsf do passo", lambda: st.Reached.SumMsf, lambda: st.Info.SumMsf)))))
+            c.append((i, L.ponto(st, tu, tuple(geo["topo"])) * 1e3, float(valor(tentar(L.log, "ΣMsf do passo", lambda: st.Reached.SumMsf, lambda: st.Info.SumMsf)))))
             falhas = 0
         except Exception:  # noqa: BLE001 - passo não guardado
             falhas += 1
-    return c
+    return [q[1:] for q in sorted(c)]
 
 
 def imagens(L, fases, pasta):
@@ -160,7 +171,7 @@ def extrair(g_i, senha, info, pasta, log=print):
         if n.lower().startswith("initial"):
             continue
         if "safety" in n:
-            r["curvas"][n] = bloco(f"curva ΣMsf {n}", lambda: curva_msf(L, f, geo))
+            r["curvas"][n] = bloco(f"curva ΣMsf {n}", lambda: curva_msf(L, f, geo, pasta))
             continue
         r["deslocamentos"][n] = bloco(f"deslocamentos {n}", lambda: deslocamentos(L, f, geo))
     finais = [n for n in fases if "_q_" in n] or [n for n in fases if "safety" not in n][-1:]

@@ -28,6 +28,20 @@ def _pts(p):
     return [q for i, q in enumerate(out) if q != out[i - 1]]
 
 
+def _com_vertices(ps, vert):
+    out = []
+    for a, b in zip(ps, ps[1:] + ps[:1]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        meio = []
+        for q in vert:
+            u = (q[0] - a[0]) * t[0] + (q[1] - a[1]) * t[1]
+            if 1e-3 < u < L - 1e-3 and abs((q[0] - a[0]) * t[1] - (q[1] - a[1]) * t[0]) < 2e-4:
+                meio.append((u, q))
+        out += [a] + [q for _, q in sorted(meio)]
+    return out
+
+
 def cotas_aterro(zt, ztopo, passo):
     """Profundidades do topo de cada camada de aterro, da base para cima. Sobra menor que 1/4 do passo junta na última."""
     zs, z = [], zt
@@ -46,6 +60,13 @@ def niveis(c, zt):
         return None, None
     f = c["zwf"] if c["zwf"] < SEM_AGUA else max(zt, c["zw"])
     return (max(f, zt), max(c["zw"], zt)), (f, c["zw"])
+
+
+def _partes(a, b, vert):
+    """Trechos de a até b, partidos nos vértices que ficam sobre a reta (a mesma folga de _com_vertices)."""
+    ps = _com_vertices([a, b, (b[0], b[1] + 1e3)], vert)
+    ps = ps[ps.index(a):ps.index(b) + 1]
+    return list(zip(ps, ps[1:]))
 
 
 def geometria(c, p):
@@ -106,32 +127,6 @@ def geometria(c, p):
         por(tras.intersection(faixa(z, za)), "aterro", k=n)
         n += len(cl) > antes
         za = z
-    # contorno do muro, anti-horário (o solo fica à direita de quem anda), partido em toda mudança de vizinho
-    ps = list(muro.exterior.coords)[:-1]
-    if not muro.exterior.is_ccw:
-        ps = ps[::-1]
-    vert = {q for k in cl for q in k["pts"]}
-    pol = [(k, Polygon(k["pts"])) for k in cl if k["grupo"] in ("natural", "frente", "aterro")]
-    ar = []
-    for a, b in zip(ps, ps[1:] + ps[:1]):
-        L = math.hypot(b[0] - a[0], b[1] - a[1])
-        if L < 1e-6:
-            continue
-        t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
-        nrm = (t[1], -t[0])                                   # para fora do muro
-        s = {0.0, L}
-        for x, y in vert:
-            u = (x - a[0]) * t[0] + (y - a[1]) * t[1]
-            if 1e-3 < u < L - 1e-3 and abs((x - a[0]) * nrm[0] + (y - a[1]) * nrm[1]) < 2e-4:
-                s.add(u)
-        s = sorted(s)
-        s = [v for i, v in enumerate(s) if i == 0 or v - s[i - 1] > 1e-3]
-        for u, v in zip(s, s[1:]):
-            m = (a[0] + t[0] * (u + v) / 2 + 1e-3 * nrm[0], a[1] + t[1] * (u + v) / 2 + 1e-3 * nrm[1])
-            viz = next((k for k, q in pol if q.contains(Point(m))), None)
-            P = lambda w: (round(a[0] + t[0] * w, 4), round(a[1] + t[1] * w, 4))
-            ar.append({"a": P(u), "b": P(v), "grupo": viz["grupo"] if viz else None, "k": viz.get("k") if viz else None,
-                       "base": bool(viz and viz["grupo"] == "natural" and nrm[1] < -.5)})
     cargas = []
     if c["q"] > 0:
         for (xa, z0), (xb, z1) in zip(ter, ter[1:]):
@@ -142,6 +137,27 @@ def geometria(c, p):
                 zz = lambda x: z0 + (z1 - z0) * (x - xa) / (xb - xa)
                 cargas.append({"a": (round(u, 4), round(-zz(u), 4)), "b": (round(v, 4), round(-zz(v), 4)),
                                "qy": -c["q"] * (v - u) / math.hypot(v - u, zz(v) - zz(u)), "atras": u >= B - 1e-3})
+    # Todo vértice que cai na aresta de um vizinho vira vértice dos dois. Sem isso, o arredondamento das coordenadas deixa
+    # lascas de solo entre o tardoz inclinado e o aterro, que o PLAXIS transforma em clusters e estragam a tensão na interface.
+    vert = {q for k in cl for q in k["pts"]} | {q[e] for q in cargas for e in ("a", "b")}
+    for k in cl:
+        k["pts"] = _com_vertices(k["pts"], vert)
+    # A carga também é partida em cada vértice da superfície: um trecho que passa por cima do vértice arredondado fica
+    # fora da malha, e o PLAXIS ignora a carga sem avisar.
+    cargas = [dict(q, a=u, b=v) for q in cargas for u, v in _partes(q["a"], q["b"], vert)]
+    # contorno do muro, anti-horário (o solo fica à direita de quem anda), partido em toda mudança de vizinho
+    ps = _com_vertices(_pts(muro), vert)
+    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ps, ps[1:] + ps[:1])) < 0:
+        ps = ps[::-1]
+    pol = [(k, Polygon(k["pts"])) for k in cl if k["grupo"] in ("natural", "frente", "aterro")]
+    ar = []
+    for a, b in zip(ps, ps[1:] + ps[:1]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        nrm = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)          # para fora do muro
+        m = Point((a[0] + b[0]) / 2 + 1e-3 * nrm[0], (a[1] + b[1]) / 2 + 1e-3 * nrm[1])
+        viz = next((k for k, q in pol if q.contains(m)), None)
+        ar.append({"a": a, "b": b, "grupo": viz["grupo"] if viz else None, "k": viz.get("k") if viz else None,
+                   "base": bool(viz and viz["grupo"] == "natural" and nrm[1] < -.5)})
     xv = _x(md["tras"], (c["terreno_h"] + md["hs"]) / 2) - 1e-2
     linha = lambda nv: None if nv is None else ([(x0, -nv[0]), (x1, -nv[1])] if abs(nv[0] - nv[1]) < EPS else
                                                 [(x0, -nv[0]), (xv, -nv[0]), (xv, -nv[1]), (x1, -nv[1])])
@@ -275,8 +291,10 @@ class MuroPlaxis:
         if p["refino"] < 1:
             for k, s in solos:
                 if k["grupo"].startswith("muro"):
-                    opcional(log, "Coarseness factor", lambda: definir(log, s, "CoarsenessFactor", p["refino"]),
-                             lambda: g.set(getattr(g, nome_de(s).replace("Soil", "Polygon")).CoarsenessFactor, p["refino"]))
+                    n = nome_de(s).replace("Soil", "Polygon")
+                    for q in [q for q in g.Polygons if nome_de(q) == n or nome_de(q).startswith(n + "_")]:
+                        opcional(log, "Coarseness factor", lambda: q.setproperties("CoarsenessFactor", p["refino"]),
+                                 lambda: g.set(q.CoarsenessFactor, p["refino"]))
         tentar(log, "Mesh", lambda: g.mesh(MALHAS[p["malha"]]))
         g.gotostages()
         self._fases(solos, conc)
@@ -289,20 +307,21 @@ class MuroPlaxis:
                 return i
         return len(self.c["camadas"]) - 1
 
-    def _agua(self, fase, qual, solos):
+    def _agua(self, fase, qual, sob_base):
+        """sob_base: clusters sob a sapata, já com o nome do Staged construction."""
         g, log = self.g_i, self.log
         if qual not in self.na:
             return
-        w = self.na[qual]
-        tentar(log, "Global water level", lambda: g.Water.GlobalWaterLevel.__setitem__(fase, w), lambda: g.setglobalwaterlevel(w, fase))
-        wb = self.na.get(qual + "_base")
-        if wb is None:
-            return
-        for k, s in solos:
-            if k.get("sob_base"):
-                tentar(log, "Custom level sob a base", lambda: g.setwaterlevel(s, fase, wb),
-                       lambda: (s.WaterConditions.Conditions.__setitem__(fase, "Custom level"), s.WaterConditions.WaterLevel.__setitem__(fase, wb)),
-                       lambda: (g.set(s.WaterConditions.Conditions, fase, "Custom level"), g.set(s.WaterConditions.WaterLevel, fase, wb)))
+        w, wb = self.na[qual], self.na.get(qual + "_base")
+
+        def poe(alvo, v):
+            alvo[fase] = v
+        tentar(log, "Global water level", lambda: poe(g.Water.GlobalWaterLevel, w), lambda: g.setglobalwaterlevel(w, fase))
+        for s in sob_base if wb is not None else ():
+            def nivel():
+                poe(s.WaterConditions.Conditions, "Custom level")
+                poe(s.WaterConditions.Level, wb)
+            tentar(log, "Custom level sob a base", nivel, lambda: g.setwaterlevel(s, fase, wb))
 
     def _fases(self, solos, conc):
         g, log, p, geo = self.g_i, self.log, self.p, self.geo
@@ -318,13 +337,12 @@ class MuroPlaxis:
             opcional(log, "desativar tudo na fase inicial", lambda: g.deactivate(v, fi))
         for v in acha(lambda k: k["grupo"] in ("natural", "muro_enterrado")):
             tentar(log, "ativar o terreno natural", lambda: g.activate(v, fi))
-        self._agua(fi, "obra", solos)
+        base = acha(lambda k: k.get("sob_base"))
+        self._agua(fi, "obra", base)
         ph = {"Initial phase": fi}
         for nome, ant, _ in fases_previstas(geo):
             f = ph[nome] = g.phase(ph[ant])
             definir(log, f, "Identification", nome)
-            opcional(log, "Max steps", lambda: f.Deform.setproperties("UseDefaultIterationParams", False))
-            opcional(log, "Max steps", lambda: f.Deform.setproperties("MaxSteps", p["max_passos"]))
             tipo = nome.split("_")[1]
             quais = []
             if tipo == "muro":
@@ -346,7 +364,7 @@ class MuroPlaxis:
                 if n == 0:
                     tentar(log, "Reset displacements to zero", lambda: f.Deform.setproperties("ResetDisplacementsToZero", True))
             elif tipo == "agua":
-                self._agua(f, "final", solos)
+                self._agua(f, "final", base)
             elif tipo == "q":
                 for q, l in self.cargas:
                     if nome.endswith("total") or q["atras"]:
@@ -354,7 +372,10 @@ class MuroPlaxis:
             elif tipo == "safety":
                 definir(log, f, "DeformCalcType", "Safety", ("CalculationType",))
                 tentar(log, "Reset displacements to zero", lambda: f.Deform.setproperties("ResetDisplacementsToZero", True))
-                opcional(log, "Max number of steps stored", lambda: f.setproperties("MaxStepsStored", 250), lambda: setattr(f, "MaxStepsStored", 250))
+                opcional(log, "Max number of steps stored", lambda: f.setproperties("MaxStepsStored", p["passos_msf"]), lambda: setattr(f, "MaxStepsStored", p["passos_msf"]))
+            # por último: trocar o tipo de cálculo para Safety devolve o Max steps ao padrão do PLAXIS (100)
+            opcional(log, "Max steps", lambda: f.Deform.setproperties("UseDefaultIterationParams", False))
+            opcional(log, "Max steps", lambda: f.Deform.setproperties("MaxSteps", p["max_passos_msf" if tipo == "safety" else "max_passos"]))
             for i in quais:
                 ativar(log, g, self.inter[i], f, "interface")
             self.fases.append((nome, f))

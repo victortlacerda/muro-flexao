@@ -11,7 +11,7 @@ MODELOS = {"MC": "Mohr-Coulomb", "HS": "Hardening soil"}
 GRUPOS = (("Concreto do muro (Linear elastic, Non-porous)", ("E_conc", "alpha_E", "nu_conc")),
           ("Solo no PLAXIS (Material model)", ("modelo_solo", "c_min", "c_min_talude")),
           ("Hardening soil (só usado com este modelo)", ("hs_eoed", "hs_eur", "hs_m", "hs_pref", "hs_nu_ur")),
-          ("Fases, contorno e malha (Staged construction, Model contour, Mesh)", ("passo", "k_frente", "k_tras", "k_fundo", "malha", "refino", "max_passos")),
+          ("Fases, contorno e malha (Staged construction, Model contour, Mesh)", ("passo", "k_frente", "k_tras", "k_fundo", "malha", "refino", "max_passos", "max_passos_msf", "passos_msf")),
           ("Critérios", ("FS_msf", "u_max")),
           ("Instalação do PLAXIS", ("exe", "python", "porta")))
 # chave: (rótulo, unidade, explicação, mínimo, máximo, pode ficar em branco)
@@ -32,6 +32,8 @@ PX = {
     "malha": ("Malha (Element distribution)", "-", "mais fina é mais precisa e mais lenta", None, None, False),
     "refino": ("Refino junto ao muro (Coarseness factor)", "-", "1 = sem refino; menor que 1 deixa os elementos do muro menores", .03, 1, False),
     "max_passos": ("Passos por fase (Max steps)", "-", "limite de passos de cálculo de cada fase", 50, 10000, False),
+    "max_passos_msf": ("Passos na Safety (Max steps)", "-", "limite de passos da redução de φ e c. Se a curva ΣMsf ainda sobe no fim, aumente; o tempo cresce na mesma proporção", 30, 10000, False),
+    "passos_msf": ("Passos guardados na Safety (Max number of steps stored)", "-", "pontos da curva ΣMsf × deslocamento. Cada passo ocupa cerca de 2,5 MB no disco", 5, 250, False),
     "FS_msf": ("FS mínimo global (ΣMsf)", "-", "exigido na redução de φ e c (Safety)", 1, 5, False),
     "u_max": ("Deslocamento máximo do topo", "mm", "em branco = só informa o valor, sem verificar", 0, 1000, True),
     "exe": ("Programa PLAXIS 2D Input", "txt", "caminho do Plaxis2DXInput.exe", None, None, False),
@@ -72,6 +74,7 @@ def normalizar(d, c):
                 raise ErroCaso(f"{rot}: use um valor de {lo:g} a {hi:g}".replace(".", ","))
             p[k] = v
     p["porta"], p["max_passos"] = int(p["porta"]), int(p["max_passos"])
+    p["passos_msf"], p["max_passos_msf"] = int(p["passos_msf"]), int(p["max_passos_msf"])
     p["horizontal"] = c["terreno_tipo"] == 1
     cm = p["c_min"] if p["horizontal"] else p["c_min_talude"]
     p["camadas"] = []

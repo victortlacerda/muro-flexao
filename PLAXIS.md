@@ -18,4 +18,13 @@ O app abre o seu próprio PLAXIS, com senha sorteada. Se já houver um aberto, e
 
 ## Testes
 - `testes/teste_esforcos_plaxis.py`: equilíbrio com tensões conhecidas. `testes/teste_plaxis_falso.py`: fluxo inteiro com um PLAXIS simulado.
-- **Ainda não rodado no PLAXIS real.** A conferir: lado da interface (`MuroPlaxis.LADO`), nomes dos resultados das interfaces, NA por cluster (Custom level), troca de solo por concreto (muro com dente) e Coarseness factor.
+- `testes/teste_geometria_plaxis.py`: 16 formas × 11 terrenos × 3 situações de água, sem lasca de solo e com a sobrecarga apoiada na malha.
+
+## O que o PLAXIS real ensinou (2D 2024.2)
+- Vértice na aresta do vizinho tem de existir nos dois polígonos. Senão o arredondamento cria lascas de solo junto ao muro.
+- A Line load também é partida nesses vértices. Uma carga alguns centésimos de milímetro fora da superfície fica fora da malha e o PLAXIS a ignora sem avisar.
+- No Staged construction o cluster muda de nome (`Soil_n_1`). O NA próprio é `WaterConditions.Conditions[fase] = "Custom level"` e `WaterConditions.Level[fase] = nível`.
+- Trocar DeformCalcType para Safety devolve o Max steps a 100. Por isso ele é definido depois. A curva ΣMsf que ainda sobe no fim pede mais passos.
+- Cada passo guardado na Safety ocupa cerca de 2,5 MB.
+- O ΣMsf pode vir de uma ruptura pequena na borda da sobrecarga, longe do muro. O app percebe porque o topo do muro para de andar, e avisa na memória.
+- Conferido em 24/12/2026: exemplo de 4 m (ΣMsf 1,69 e 1,54) e muro com dente, talude e água (1,64 e 1,66). O equilíbrio do muro pelas tensões das interfaces fecha com erro de 3 a 5% do peso.

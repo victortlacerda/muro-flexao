@@ -139,13 +139,16 @@ def calcular(c, geo, contato, com_agua_final=True):
     # reação do solo sob a base
     B = geo["B"]
     F = [0.0, 0.0, 0.0]
-    diag = []
+    diag, frente = [], 0.0
     for a, (p, q, pts) in zip(geo["arestas"], tr):
-        if a["base"]:
+        if a["grupo"] == "frente":
+            frente += _trapezio(p, q, pts)[0]
+        if a["grupo"] == "natural":                          # fundo e faces do dente: tudo o que a fundação devolve ao muro
             for i, v in enumerate(_trapezio(p, q, pts)):
                 F[i] += v
+        if a["base"]:
             L = math.hypot(q[0] - p[0], q[1] - p[1])
             diag += [(p[0] + (q[0] - p[0]) * s_ / L, sg, ta) for s_, sg, ta in pts]
     xr = (F[2] - geo["zt"] * F[0]) / F[1] if F[1] > 1e-6 else None   # onde a resultante cruza o plano da base (y = −zt)
-    out["base"] = {"V": F[1], "H": F[0], "x": xr, "e": B / 2 - xr if xr is not None else None, "diagrama": sorted(diag)}
+    out["base"] = {"V": F[1], "H": F[0], "frente": frente, "x": xr, "e": B / 2 - xr if xr is not None else None, "diagrama": sorted(diag)}
     return out

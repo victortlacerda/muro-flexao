@@ -81,9 +81,10 @@ def secoes(d, c, r, px):
               "Structures: desenhe o muro e as camadas de solo com Create soil polygon e atribua os materiais. O aterro é dividido em camadas.",
               "Structures: crie as interfaces nos lados do muro que tocam o solo. Na da base, Material mode = Custom, com o material da base.",
               *(["Structures: crie os Line loads sobre o terreno, com qy da entrada."] if geo["cargas"] else []),
-              *(["Flow conditions: crie os níveis d'água da obra e o final (Create water level)."] if geo["agua"]["final"] else []),
+              *(["Flow conditions: crie os níveis d'água da obra e o final (Create water level). Quando a água de trás fica mais alta que a da frente, os clusters sob a base recebem o nível inclinado em Water conditions = Custom level."] if geo["agua"]["final"] else []),
               f"Mesh: Coarseness factor = {br(p['refino'])} no muro e Element distribution = {p['malha']}.",
               "Staged construction: crie as fases da tabela, ative em cada uma só o que está na coluna O que muda, e marque Reset displacements to zero na primeira camada de aterro e nas de Safety.",
+              f"Em cada fase, Numerical control parameters: Max steps = {p['max_passos']}; nas de Safety, Max steps = {p['max_passos_msf']} e Max number of steps stored = {p['passos_msf']}.",
               "Calculate. O FS é o ΣMsf (Reached values) da fase Safety. No Output, veja Incremental displacements para reconhecer o mecanismo."]
     d.p("Para repetir o modelo à mão:")
     d.eq(*[f"{i}. {t}" for i, t in enumerate(passos, 1)])
@@ -97,18 +98,24 @@ def secoes(d, c, r, px):
         d.p("Sem resultados do PLAXIS para comparar.")
         return
     d.p("O cálculo manual parte de um empuxo escolhido e de tensões lineares na base. O PLAXIS calcula o empuxo e a tensão na base pela rigidez do solo e do muro. "
-        "Por isso os momentos podem ficar entre os do empuxo ativo e os do repouso. A excentricidade manual não conta a ajuda do solo da frente.")
-    dif = lambda q: "–" if q["plaxis"] in (None, 0) or q["manual"] is None else br((q["manual"] / q["plaxis"] - 1) * 100, 1) + "%"
+        "Por isso os momentos podem ficar entre os do empuxo ativo e os do repouso. A excentricidade manual não conta a ajuda do solo da frente. No PLAXIS, o solo da frente e o atrito reagem já em serviço e aliviam a base e os momentos. Se esse solo puder ser retirado um dia, não conte com o alívio: ponha 0 na altura do solo da frente e calcule de novo.")
+    dif = lambda q: "–" if q["plaxis"] in (None, 0) or q["manual"] is None else br(q["manual"] - q["plaxis"]) + " m" if q["nome"].startswith("Excentricidade") else br((q["manual"] / q["plaxis"] - 1) * 100, 1) + "%"
     d.tab("Cálculo manual e PLAXIS", ("Grandeza", "Manual", "PLAXIS", "Diferença"), [(q["nome"], br(q["manual"]), br(q["plaxis"]), dif(q)) for q in x["comparacao"]])
 
 
 def _resultados(d, c, p, x, geo):
     if x["msf"]:
-        pat = {True: "sim", False: "NÃO: aumente os passos por fase", None: "curva não lida"}
-        d.tab("FS por redução de φ e c", ("Fase", "ΣMsf", "FS mínimo", "Curva estabilizou"), [(n, br(v, 3), br(p["FS_msf"]), pat[x["patamar"].get(n)]) for n, v in x["msf"].items()])
-        cv = {n: q for n, q in x["leitura"]["curvas"].items() if q and len(q) > 2}
+        pat = {True: "sim", False: "NÃO: aumente os Passos na Safety (Max steps)", None: "curva não lida"}
+        d.tab("FS por redução de φ e c", ("Fase", "ΣMsf", "FS mínimo", "Curva estabilizou", "O que rompeu"),
+              [(n, br(v, 3), br(p["FS_msf"]), pat[x["patamar"].get(n)], {True: "solo, longe do muro", False: "muro e solo", None: "–"}[x["local"].get(n)]) for n, v in x["msf"].items()])
+        if any(x["local"].values()):
+            d.p("Em " + ", ".join(n for n, v in x["local"].items() if v) + " o topo do muro parou de andar enquanto a ruptura continuou. O que rompeu foi um pedaço pequeno de solo, em geral "
+                "a borda da sobrecarga sobre areia sem coesão. O ΣMsf dessa fase é o dessa ruptura local; o do muro é maior. Ele é mantido na verificação, a favor da segurança. "
+                "Para ver a ruptura do muro, aumente um pouco a coesão mínima (cRef) e compare a figura do mecanismo.")
+        ate = 50 * geo["H"]                                  # mm: 5% da altura; depois disso o muro já rompeu e a curva só alonga
+        cv = {n: [v for v in q if v[0] <= ate] for n, q in x["leitura"]["curvas"].items() if q and len(q) > 2}
         if cv:
-            d.fig("ΣMsf × deslocamento total do topo do muro", figuras.linhas(cv, "deslocamento (mm)", "ΣMsf"))
+            d.fig("ΣMsf × deslocamento total do topo do muro (até 5% da altura)", figuras.linhas(cv, "deslocamento (mm)", "ΣMsf"))
     ds = {n: v for n, v in x["leitura"]["deslocamentos"].items() if v}
     if ds:
         d.p("Deslocamentos contados a partir da primeira camada de aterro. ux negativo é o muro andando para a frente; uy negativo é recalque.")

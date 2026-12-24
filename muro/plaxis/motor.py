@@ -74,12 +74,20 @@ def abrir(p, log):
             raise ErroMotor("O PLAXIS fechou ao abrir. Confira a licença abrindo o programa pelo menu Iniciar.")
         try:
             s_i, g_i = conectar(porta, senha)
-            g_i.Project                                      # confirma que o servidor já responde
+            s_i.new()                                        # confirma que o servidor responde (sem projeto, g_i dá erro)
             return s_i, g_i
         except Exception as e:  # noqa: BLE001 - servidor ainda subindo
             erro = e
             time.sleep(3)
     raise ErroMotor(f"O PLAXIS abriu, mas o servidor de scripts não respondeu em 3 minutos ({type(erro).__name__})")
+
+
+def _ruptura_local(cv):
+    """Na ruptura do muro, o topo continua andando no patamar. Se ele para, o que rompeu foi um pedaço de solo longe do muro."""
+    if len(cv) < 8:
+        return None
+    meio, fim = cv[len(cv) // 2][0], cv[-1][0]
+    return abs(fim - meio) < .05 * max(abs(meio), 1e-9)
 
 
 def montar(c, p, r, info, lei):
@@ -91,10 +99,11 @@ def montar(c, p, r, info, lei):
     x["msf"], x["FS"] = msf, min(msf.values()) if msf else None
     esperadas = sum("safety" in n for n in fases)
     x["ok_FS"] = None if len(msf) < esperadas else x["FS"] >= p["FS_msf"]
-    x["patamar"] = {}
+    x["patamar"], x["local"] = {}, {}
     for n, cv in lei["curvas"].items():
         fim = [m for _, m in (cv or [])[-4:]]
         x["patamar"][n] = (max(fim) - min(fim)) / max(fim) <= .01 if len(fim) >= 3 else None
+        x["local"][n] = _ruptura_local(cv) if x["patamar"][n] else None
     finais = [n for n in lei["contato"]]
     us = [lei["deslocamentos"][n]["topo"]["ux"] for n in finais if lei["deslocamentos"].get(n)]
     x["u_topo"] = max(us, key=abs) if us else None
@@ -128,6 +137,7 @@ def comparar(c, r, x):
         b = e["base"]
         out += [{"nome": "Força vertical na base (kN/m)" + rot, "manual": cb["V"] + cb["U"], "plaxis": b["V"]},
                 {"nome": "Força horizontal na base (kN/m)" + rot, "manual": cb["Hs"] - r["empuxos"]["frente"]["F"], "plaxis": b["H"]},
+                {"nome": "Força do solo da frente (kN/m)" + rot, "manual": r["empuxos"]["frente"]["F"], "plaxis": b["frente"]},
                 {"nome": "Excentricidade e (m)" + rot, "manual": cb["e"], "plaxis": b["e"]}]
     for k, s in x["concreto"].items():
         if k in r["concreto"]:

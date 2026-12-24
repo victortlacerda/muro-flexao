@@ -79,6 +79,8 @@
   "malha": "fine",
   "refino": 0.25,
   "max_passos": 1000,
+  "max_passos_msf": 250,
+  "passos_msf": 40,
   "FS_msf": 1.5,
   "u_max": null,
   "exe": "C:\\Program Files\\Bentley\\Plaxis2D\\Plaxis2DXInput.exe",
