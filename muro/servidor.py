@@ -15,14 +15,34 @@ from .caso import CAMADA, CAMPOS, FRENTE, ErroCaso, normalizar
 RAIZ = Path(__file__).resolve().parent.parent
 ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/vista3d.js": ("vista3d.js", "text/javascript"), "/cotas.js": ("cotas.js", "text/javascript")}
 
-TAREFA = {"rodando": False, "log": [], "erro": None, "fim": None}      # uma conferência no GEO5 por vez
+TEXTOS = {
+    "geo5": {"PROGRAMA": "GEO5 2024 Cantilever Wall", "RODAR": "Conferência no GEO5 2024", "BOTAO": "Conferir no GEO5 e gerar memória",
+             "AVISO": "O app abre o GEO5 e digita os dados na tela dele. Não use o teclado nem o mouse até terminar."},
+    "plaxis": {"PROGRAMA": "PLAXIS 2D", "RODAR": "Modelo no PLAXIS 2D", "BOTAO": "Calcular no PLAXIS e gerar memória",
+               "AVISO": "O app abre o PLAXIS 2D, monta o modelo, calcula todas as fases e lê os resultados. Se já houver um PLAXIS aberto, feche antes."},
+}
+PROGRAMA = "geo5"
+TAREFA = {"rodando": False, "log": [], "erro": None, "fim": None}      # uma rodada no programa por vez
 _INICIO = threading.Lock()
+
+
+def _enxuto(x):
+    """O que a tela do PLAXIS mostra (as leituras ponto a ponto ficam na memória e nos arquivos)."""
+    return x and {k: x[k] for k in ("ok_calculo", "erro", "msf", "FS", "ok_FS", "u_topo", "ok_u", "concreto", "comparacao", "faltou", "projeto", "ok_geral")}
+
+
+def _normalizar(d):
+    c = normalizar(d)
+    if PROGRAMA == "plaxis":
+        from .plaxis import entrada, modelo
+        modelo.geometria(c, entrada.normalizar(d, c))        # erro de dado ou de contorno aparece já na tela
+    return c
 
 
 def _conferir(d):
     try:
-        x = fluxo.executar(d, geo5=True, log=lambda t: TAREFA["log"].append(str(t)))
-        TAREFA["fim"] = {"url": "/memoria/" + Path(x["pasta"]).name, "geo5": x["geo5"]}
+        x = fluxo.executar(d, geo5=PROGRAMA == "geo5", plaxis=PROGRAMA == "plaxis", programa=PROGRAMA, log=lambda t: TAREFA["log"].append(str(t)))
+        TAREFA["fim"] = {"url": "/memoria/" + Path(x["pasta"]).name, "geo5": x["geo5"], "plaxis": _enxuto(x["plaxis"])}
     except Exception as e:  # noqa: BLE001
         TAREFA["erro"] = str(e) or type(e).__name__
     finally:
@@ -56,13 +76,22 @@ class Tratador(BaseHTTPRequestHandler):
             return self.send_error(403)
         if p in ESTATICOS:
             nome, tipo = ESTATICOS[p]
-            return self._envia((RAIZ / "interface" / nome).read_bytes(), tipo)
+            b = (RAIZ / "interface" / nome).read_text(encoding="utf-8")
+            if nome == "index.html":
+                for k, v in TEXTOS[PROGRAMA].items():
+                    b = b.replace("{{" + k + "}}", v)
+            return self._envia(b.encode("utf-8"), tipo)
         if p == "/api/campos":
-            ex = json.loads((RAIZ / "exemplos/exemplo_4m.json").read_text(encoding="utf-8"))
-            return self._envia({"campos": CAMPOS, "camada": CAMADA, "exemplo": ex, "frente": FRENTE, "campos_muro": formas.CAMPOS, "campos_terreno": formas.CAMPOS_T,
+            px, campos, frente, campos_t = None, CAMPOS, FRENTE, formas.CAMPOS_T
+            if PROGRAMA == "plaxis":
+                from .plaxis import entrada as EP
+                campos, frente, px = EP.CAMPOS_PX, EP.FRENTE_PX, {"campos": EP.PX, "grupos": EP.GRUPOS, "opcoes": EP.OPCOES}
+                campos_t = {k: (a, b, s.replace(", como na tabela do GEO5", "")) for k, (a, b, s) in campos_t.items()}
+            ex = json.loads((RAIZ / ("exemplos/exemplo_4m_plaxis.json" if px else "exemplos/exemplo_4m.json")).read_text(encoding="utf-8"))
+            return self._envia({"campos": campos, "camada": CAMADA, "exemplo": ex, "frente": frente, "plaxis": px, "campos_muro": formas.CAMPOS, "campos_terreno": campos_t,
                                 "muros": {n: dict(nome=v[0], campos=v[1], fig=croqui.figura_forma(n)) for n, v in formas.MUROS.items()},
                                 "terrenos": {n: dict(nome=v[0], campos=v[1], fig=croqui.figura_terreno(n)) for n, v in formas.TERRENOS.items()}})
-        if p == "/api/geo5":
+        if p == "/api/rodada":
             return self._envia(TAREFA)
         if p.startswith("/memoria/"):
             arq = (fluxo.RESULTADOS / unquote(p[9:]) / "memoria.html").resolve()
@@ -77,26 +106,41 @@ class Tratador(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
             p = urlparse(self.path).path
             if p == "/api/calcular":
-                c = normalizar(d)
+                c = _normalizar(d)
                 r = calcular(c)
                 return self._envia({"resultado": r, "croqui": croqui.secao(c, r), "cena": croqui.cena(c)})
-            if p == "/api/geo5":
-                normalizar(d)                                # erro de entrada aparece antes de abrir o GEO5
+            if p == "/api/rodar":
+                _normalizar(d)                               # erro de entrada aparece antes de abrir o programa
                 with _INICIO:
                     if TAREFA["rodando"]:
-                        return self._envia({"erro": "Já há uma conferência no GEO5 em andamento"}, cod=409)
+                        return self._envia({"erro": "Já há uma rodada em andamento"}, cod=409)
                     TAREFA.update(rodando=True, log=[], erro=None, fim=None)
                 threading.Thread(target=_conferir, args=(d,), daemon=True).start()
                 return self._envia(TAREFA)
             if p == "/api/memoria":
-                return self._envia({"url": "/memoria/" + Path(fluxo.executar(d)["pasta"]).name})
+                return self._envia({"url": "/memoria/" + Path(fluxo.executar(d, programa=PROGRAMA)["pasta"]).name})
         except (ErroCaso, ValueError, TypeError, AttributeError) as e:
             return self._envia({"erro": str(e)}, cod=400)
         self.send_error(404)
 
 
-def servir(porta=8791, abrir=True):
-    srv = ThreadingHTTPServer(("127.0.0.1", porta), Tratador)
+class Servidor(ThreadingHTTPServer):
+    """No Windows, SO_REUSEADDR deixa dois programas na mesma porta e o navegador fala com o errado."""
+    allow_reuse_address = False
+
+
+def servir(porta=8791, abrir=True, programa="geo5"):
+    global PROGRAMA
+    PROGRAMA = programa
+    for p in range(porta, porta + 20):
+        try:
+            srv = Servidor(("127.0.0.1", p), Tratador)
+            porta = p
+            break
+        except OSError:
+            continue
+    else:
+        raise SystemExit(f"Não há porta livre a partir de {porta}")
     url = f"http://127.0.0.1:{porta}/"
     print(f"Muro de flexão: {url} (feche esta janela para encerrar)")
     if abrir:

@@ -45,27 +45,35 @@ def _sit(ok):
     return "atende" if ok else "NÃO ATENDE"
 
 
-def html(c, r, geo5=None):
+def html(c, r, geo5=None, px=None):
+    """px: {"p": entrada do PLAXIS, "x": resultado ou None}. Com px, a memória é a do programa do PLAXIS."""
+    from .plaxis import entrada as EP
+    CAMPOS, FRENTE = (EP.CAMPOS_PX, EP.FRENTE_PX) if px else (globals()["CAMPOS"], globals()["FRENTE"])
+    NOMES = {k: v.split(" (")[0] if px else v for k, v in globals()["NOMES"].items()}
+    ing = lambda s: "" if px else f" ({s})"
     d, e, H, B = Doc(), r["empuxos"], c["geo"]["zd"], c["geo"]["B"]
     na = lambda z: "sem água" if z >= SEM_AGUA else f"{br(z)} m"
     d.o.append(f"<h1>Memória de cálculo<br>{escape(c['nome'])}</h1>")
     d.h("1 Resultado")
     d.p("Muro de arrimo de flexão em concreto armado, verificado por metro de comprimento. "
-        + ("Todas as verificações do cálculo manual atendem." if r["ok_geral"] else "Há verificação que não atende; ver as tabelas."))
+        + ("Todas as verificações do cálculo manual atendem." if r["ok_geral"] else "Há verificação do cálculo manual que não atende; ver as tabelas."))
+    if px:
+        from .plaxis import memoria as MP
+        MP.resumo(d, c, px)
     lim = {"tombamento": c["FS_tomb"], "deslizamento": c["FS_desl"], "base": c["FS_base"]}
-    d.tab("Quadro de verificações", ("Verificação", "FS", "FS mínimo", "Situação"),
+    d.tab("Quadro de verificações do cálculo manual" if px else "Quadro de verificações", ("Verificação", "FS", "FS mínimo", "Situação"),
           [(NOMES[k], br(v), br(lim[k]), _sit(r["ok"][k])) for k, v in r["FS"].items()])
     d.h("2 Dados de entrada")
     un = lambda k: "" if CAMPOS[k][1] == "-" else " " + CAMPOS[k][1]
     fm, ft = formas.MUROS[c["forma"]], formas.TERRENOS[c["terreno_tipo"]]
     ln = lambda cp, v: [(cp[k][0], (f"{x:g}".replace(".", ",") + (" m" if cp[k][1] == "m" else "")) if k != "pontos" else x, cp[k][2]) for k, x in v.items()]
-    d.tab(f"Muro (Geometry): forma {c['forma']}, {fm[0]}", ("Campo", "Valor", "Significado"), ln(formas.CAMPOS, c["muro"]))
-    d.tab(f"Terreno (Terrain): forma {c['terreno_tipo']}, {ft[0]}", ("Campo", "Valor", "Significado"),
-          [("Depth of terrain below top of wall", br(c["terreno_h"]) + " m", "profundidade do terreno abaixo do topo do muro")] + ln(formas.CAMPOS_T, c["terreno"]))
+    d.tab(f"Muro{ing('Geometry')}: forma {c['forma']}, {fm[0]}", ("Campo", "Valor", "Significado"), ln(formas.CAMPOS, c["muro"]))
+    d.tab(f"Terreno{ing('Terrain')}: forma {c['terreno_tipo']}, {ft[0]}", ("Campo", "Valor", "Significado"),
+          [("Profundidade do terreno" if px else "Depth of terrain below top of wall", br(c["terreno_h"]) + " m", "profundidade do terreno abaixo do topo do muro")] + [(a, b, s.replace(", como na tabela do GEO5", "") if px else s) for a, b, s in ln(formas.CAMPOS_T, c["terreno"])])
     d.tab("Ações, resistências e materiais", ("Dado", "Valor", "Significado"),
           [(CAMPOS[k][0], f"{c[k]:g}".replace(".", ",") + un(k), CAMPOS[k][2]) for k in CAMPOS]
           + [("NA atrás do muro", na(c["zw"]), "profundidade a partir do topo"), ("NA na frente do muro", na(c["zwf"]), "profundidade a partir do topo"),
-             ("Resistência na frente (FF resistance)", FRENTE[c["ff_tipo"]] + ("" if c["ff_tipo"] == "nao" else f"; h = {br(c['hf'])} m; {c['camadas'][c['ff_solo']]['nome']}"), "terra à frente da sapata"),
+             ("Resistência na frente" + ing("FF resistance"), FRENTE[c["ff_tipo"]] + ("" if c["ff_tipo"] == "nao" else f"; h = {br(c['hf'])} m; {c['camadas'][c['ff_solo']]['nome']}"), "terra à frente da sapata"),
              ("Capacidade de carga última R", "calculada (seção 6)" if c["R_base"] is None else br(c["R_base"], 1) + " kPa", "valor último, sem dividir pelo FS"),
              ("Empuxo no dimensionamento da parede", c["empuxo_parede"], "escolhido na entrada")])
     d.tab("Solos", ("Camada", "Esp. (m)", "γ (kN/m³)", "γsat (kN/m³)", "φ (°)", "c (kPa)", "Ka", "K0"),
@@ -119,13 +127,13 @@ def html(c, r, geo5=None):
         eqs += [f"H_res = N·tan δ + a·B' + S_frente = {br(cb['R_atrito'])} + {br(cb['R_adesao'])} + {br(cb['R_frente'])} = {br(cb['H_res'])} kN/m",
                 f"FS deslizamento = H_res / T = {br(cb['H_res'])} / {br(max(cb['T'], 0))} = {br(cb['FS_plano_base'])}",
                 *plano_h,
-                f"e = {br(cb['e'], 3)} m;  |e|/B = {br(abs(cb['e']) / L, 3)}   (GEO5, configuração Brasil: até 0,333)",
+                f"e = {br(cb['e'], 3)} m;  |e|/B = {br(abs(cb['e']) / L, 3)}" + ("" if px else "   (GEO5, configuração Brasil: até 0,333)"),
                 f"σ = N / (B − 2|e|) = {br(cb['sigma'], 1)} kPa;  FS da base = R / σ = {br(cb['R'], 1)} / {br(cb['sigma'], 1)} = {br(cb['FS']['base'])}"]
         d.eq(*eqs)
         d.fig("Tensões de contato na base", croqui.tensoes(c, cb))
     pi, fv = r["combinacoes"][-1]["plano"], r["combinacoes"][-1]["FS_vertical"]
     d.h("Segundo método: plano inclinado que sobe do talão", 3)
-    d.p("O tombamento e o deslizamento, com a sobrecarga em todo o terreno, são refeitos pelo caminho do GEO5. A terra que trabalha com o muro vai só até um plano "
+    d.p("O tombamento e o deslizamento, com a sobrecarga em todo o terreno, são refeitos por outro caminho. A terra que trabalha com o muro vai só até um plano "
         "que sobe do fim do talão para o lado da parede, e o empuxo de Coulomb age nesse plano com atrito φ. O ângulo do plano usa a inclinação da reta que vai do terreno "
         "junto ao muro até o ponto em que o raio a 45° + φ/2, saindo do talão para trás, encontra o terreno.")
     d.tab("Pressões no plano inclinado", ("Do z (m)", "Ao z (m)", "p no topo (kPa)", "p no pé (kPa)", "Parcela horizontal (kN/m)", "Parcela vertical (kN/m)"),
@@ -161,8 +169,13 @@ def html(c, r, geo5=None):
           [(s["nome"], br(s["Vd"]), br(s["VRd1"]), _sit(s["ok_cortante"]), f"{math.floor(ab / s['As'] * 100)} cm" if s["As"] else "–") for k, s in S.items()])
     d.p("O espaçamento é o que cobre a área necessária. O limite máximo de espaçamento, as ancoragens, a armadura secundária, a fissuração, o dente e a estabilidade global não são verificados aqui.")
     d.fig("Posição das armaduras principais", croqui.armaduras(c, r))
-    d.h("8 Conferência no GEO5 2024 (Cantilever Wall)")
-    if geo5 is None:
+    if px:
+        MP.secoes(d, c, r, px)
+    else:
+        d.h("8 Conferência no GEO5 2024 (Cantilever Wall)")
+    if px:
+        pass
+    elif geo5 is None:
         d.p("Não executada nesta memória, que contém só o cálculo manual.")
     else:
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
@@ -192,8 +205,8 @@ def html(c, r, geo5=None):
         for arq in [Path(geo5["pasta"]) / geo5["fotos"]["verificacao"]] if geo5["fotos"].get("verificacao") else []:
             img = base64.b64encode(arq.read_bytes()).decode()
             d.fig("Tela Verification do Cantilever Wall com o caso calculado", f'<img style="max-width:100%" alt="Tela do GEO5" src="data:image/png;base64,{img}">')
-    d.h("9 Referências")
-    for s in ("ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6118: projeto de estruturas de concreto. Rio de Janeiro, 2023.",
+    d.h(f"{9 if not px else MP.ULTIMA} Referências")
+    for s in (*(MP.REFS if px else ()), "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6118: projeto de estruturas de concreto. Rio de Janeiro, 2023.",
               "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 11682: estabilidade de encostas. Rio de Janeiro, 2009.",
               "VESIĆ, A. S. Analysis of ultimate loads of shallow foundations. Journal of the Soil Mechanics and Foundations Division, ASCE, 1973."):
         d.p(s)

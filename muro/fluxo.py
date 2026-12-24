@@ -13,10 +13,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 RESULTADOS = RAIZ / "resultados"
 
 
-def executar(entrada, geo5=False, log=print):
-    """Cálculo manual, conferência no GEO5 (se pedida) e memória. Grava em resultados/<data>_<nome>/."""
+def executar(entrada, geo5=False, log=print, programa="geo5", plaxis=False):
+    """Cálculo manual, conferência no GEO5 ou modelo no PLAXIS (se pedidos) e memória. Grava em resultados/<data>_<nome>/."""
     c = normalizar(entrada)
     r = calcular(c)
+    px = None
+    if programa == "plaxis":
+        from .plaxis import entrada as EP
+        px = {"p": EP.normalizar(entrada, c), "x": None}
     pasta = RESULTADOS / (time.strftime("%Y%m%d_%H%M%S_") + (re.sub(r"[^\w\-]+", "_", c["nome"]).strip("_")[:60] or "muro"))
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / "entrada.json").write_text(json.dumps(entrada, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -26,6 +30,9 @@ def executar(entrada, geo5=False, log=print):
         from .geo5 import cantilever
         g = cantilever.rodar(c, r, pasta, log)
         (pasta / "geo5.json").write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+    if plaxis:
+        from .plaxis import motor
+        px["x"] = motor.rodar(c, px["p"], r, pasta, log)
     log("Montando a memória de cálculo")
-    (pasta / "memoria.html").write_text(memoria.html(c, r, g), encoding="utf-8")
-    return {"caso": c, "resultado": r, "geo5": g, "pasta": str(pasta)}
+    (pasta / "memoria.html").write_text(memoria.html(c, r, g, px), encoding="utf-8")
+    return {"caso": c, "resultado": r, "geo5": g, "plaxis": px and px["x"], "pasta": str(pasta)}
