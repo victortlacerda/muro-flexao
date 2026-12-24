@@ -12,6 +12,7 @@ Uso:
 - `PROGRAMA_GEO5.bat`: abre a interface no navegador (http://127.0.0.1:8791).
 - `python programa_geo5.py --caso exemplos/exemplo_4m.json`: calcula e grava a memória em `resultados/`.
 - `python testes/teste_calculo.py`: testes do cálculo, com as 176 combinações de muro e terreno.
+- `PROGRAMA_PLAXIS.bat`: o mesmo muro no PLAXIS 2D (ver `PLAXIS.md`).
 
 ## Hipóteses do cálculo manual
 

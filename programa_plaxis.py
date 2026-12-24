@@ -11,7 +11,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--caso")
     ap.add_argument("--rodar", action="store_true")
-    ap.add_argument("--porta", type=int, default=8797)
+    ap.add_argument("--porta", type=int, default=8799)
     ap.add_argument("--sem-navegador", action="store_true")
     a = ap.parse_args()
     if a.caso:
