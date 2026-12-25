@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory() as t:
         h = (Path(x["pasta"]) / "memoria.html").read_text(encoding="utf-8")
         assert p["ok_calculo"] and p["FS"] == 1.7 and p["concreto"]["parede"]["As"] and p["comparacao"], p["erro"]
         assert not [f for f in p["faltou"] if "imagens" not in f], p["faltou"]
+        assert len(p["leitura"]["imagens"]) == (2 if nome == "sem q" else 5), p["leitura"]["log_api"]
         assert not re.search("GEO5|Slide|Cantilever|nan", h), nome
         ign = [l for l in json.loads((Path(x["pasta"]) / "plaxis_modelo.json").read_text(encoding="utf-8"))["log_api"] if "ignorado" in l]
         print(nome, [f["fase"] for f in p["fases"]][-3:], "fase inicial:", p["geometria"]["fase_inicial"], ign[:2])

@@ -28,3 +28,4 @@ O app abre o seu próprio PLAXIS, com senha sorteada. Se já houver um aberto, e
 - Cada passo guardado na Safety ocupa cerca de 2,5 MB.
 - O ΣMsf pode vir de uma ruptura pequena na borda da sobrecarga, longe do muro. O app percebe porque o topo do muro para de andar, e avisa na memória.
 - Conferido em 24/12/2026: exemplo de 4 m (ΣMsf 1,69 e 1,54) e muro com dente, talude e água (1,64 e 1,66). O equilíbrio do muro pelas tensões das interfaces fecha com erro de 3 a 5% do peso.
+- Pedido pela fase, o Output pode devolver outro passo que esteja carregado: as leituras usam o último passo. A escala automática de cores fica presa à de outra fase: o app fixa o máximo lido no passo. (Correção ainda não rodada no PLAXIS real.)

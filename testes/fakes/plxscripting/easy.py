@@ -72,17 +72,27 @@ class RT:
     def __getattr__(self, k): return RT(f"{self.n}.{k}".strip("."))
 
 
+class Grafico:
+    def __init__(self): self.LegendSettings, self.feitos = Obj("L"), []
+    def export(self, arq, *a):
+        seg = self.ResultType.n == "Soil.dUtot"
+        assert self.Step.i == (12 if seg else 20) and self.LegendSettings.Autoscale is False
+        assert abs(self.LegendSettings.MaxValue - (.003 if seg else .002) * self.Step.i) < 1e-9
+        open(arq, "wb").write(b"")
+
+
 class Saida:
     def __init__(self, g):
         self.g, self.ResultTypes = g, RT()
         self.Phases = [Obj(f.Name, Identification=f"{f.Identification} [{f.Name}]",
-                           Steps=[Obj(f"S{i}", Reached=Obj("R", SumMsf=1 + .7 * min(i / 12, 1)), i=i) for i in range(1, 21)]) for f in g.Phases]
+                           Steps=[Obj(f"S{i}", Reached=Obj("R", SumMsf=1 + .7 * min(i / 12, 1)), i=i, fase=f.Name) for i in range(1, 21)]) for f in g.Phases]
         self.Interfaces = [Obj(i.Name + "_1", a=i.a, b=i.b, de=i.Name) for i in g.Interfaces]
-        self.Plots = []
+        self.Plots = [Grafico()]
     def getresults(self, *a):
         if len(a) == 4:
             o, f, t, _ = a
-            if o.de not in self.g.ativo[f.Name]: return "inativo"
+            assert f.i == 20, "leitura fora do último passo"
+            if o.de not in self.g.ativo[f.fase]: return "inativo"
             L = math.dist(o.a, o.b); r = []
             for i in range(9):
                 x, y = (p + (q - p) * i / 8 for p, q in zip(o.a, o.b))
@@ -92,7 +102,7 @@ class Saida:
             return r
         f, t, _ = a
         P = [(x / 4, y / 4) for x in range(4, 60) for y in range(-20, 13)]
-        return [{"X": x, "Y": y, "Uy": -.01 / (1 + x)}[t.n.split(".")[1]] for x, y in P]
+        return [{"X": x, "Y": y, "Uy": -.01 / (1 + x), "Utot": .002 * f.i, "dUtot": .003 * f.i}[t.n.split(".")[1]] for x, y in P]
     def getsingleresult(self, f, t, pt):
         return {"Soil.Utot": .002 * getattr(f, "i", 1), "Soil.Ux": -.01, "Soil.Uy": -.004}[t.n]
 

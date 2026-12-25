@@ -23,9 +23,15 @@ def nome_fase(f):
     return str(valor(f.Identification)).split(" [")[0].strip()
 
 
+def _fim(fase):
+    """Último passo da fase. Pedida pela fase, a leitura pode devolver outro passo que esteja carregado no Output."""
+    ps = list(fase.Steps)
+    return ps[-1] if ps else fase
+
+
 class Leitor:
     def __init__(self, g_o, log):
-        self.g, self.log, self.RT, self._t = g_o, log, g_o.ResultTypes, {}
+        self.g, self.log, self.RT, self._t, self.mecanismo = g_o, log, g_o.ResultTypes, {}, {}
 
     def tipo(self, grupo, *nomes):
         if (grupo, nomes) not in self._t:
@@ -120,7 +126,21 @@ def curva_msf(L, fase, geo, pasta):
             falhas = 0
         except Exception:  # noqa: BLE001 - passo não guardado
             falhas += 1
-    return [q[1:] for q in sorted(c)]
+    c.sort()
+    k = len(c) - 1                                           # início do patamar: daí ao fim o ΣMsf fica a até 1% do valor final
+    while k > 0 and abs(c[k - 1][2] / c[-1][2] - 1) <= .01:
+        k -= 1
+    if c:
+        L.mecanismo[nome_fase(fase)] = passos[c[k][0]]
+    return [q[1:] for q in c]
+
+
+def _escala(L, plot, passo, rt):
+    """Escala de cores do valor deste passo. A automática guarda a de outra fase e estraga a figura."""
+    v = _lista(L.g.getresults(passo, rt, "node"))
+    if max(v) > 0:
+        q = plot.LegendSettings
+        q.Autoscale, q.MinValue, q.MaxValue = False, 0.0, max(v)
 
 
 def imagens(L, fases, pasta):
@@ -132,15 +152,18 @@ def imagens(L, fases, pasta):
     nomes = list(fases)
     aterro = [n for n in nomes if "aterro" in n]
     alvo = [(n, ("Utot",), "deslocamento total |u|") for n in ([aterro[-1]] if aterro else []) + [n for n in nomes if "_q_" in n]]
-    alvo += [(n, ("dUtot", "IncrementalUtot", "Utot"), "mecanismo de ruptura (incremento de deslocamento)") for n in nomes if "safety" in n]
+    alvo += [(n, ("dUtot", "IncrementalUtot", "Utot"), "mecanismo de ruptura, no começo do patamar do ΣMsf (incremento de deslocamento)") for n in nomes if "safety" in n]
     out = []
     for n, tipos, leg in alvo:
         arq = Path(pasta) / f"plaxis_{n}.png"
 
         def um():
             tentar(log, "fase do gráfico", lambda: setattr(plot, "Phase", fases[n]), lambda: plot.setproperties("Phase", fases[n]))
+            passo = L.mecanismo.get(n) or _fim(fases[n])      # na Safety, o começo do patamar: depois o muro anda metros
+            opcional(log, "passo do gráfico", lambda: setattr(plot, "Step", passo))
             rt = L.tipo("Soil", *tipos)
             tentar(log, "resultado do gráfico", lambda: setattr(plot, "ResultType", rt), lambda: plot.setproperties("ResultType", rt))
+            opcional(log, "escala de cores", lambda: _escala(L, plot, passo, rt))
             tentar(log, "exportar imagem", lambda: plot.export(str(arq), 1600, 1000), lambda: plot.export(str(arq)))
             return arq.exists()
         if opcional(log, f"imagem {n}", um):
@@ -173,11 +196,11 @@ def extrair(g_i, senha, info, pasta, log=print):
         if "safety" in n:
             r["curvas"][n] = bloco(f"curva ΣMsf {n}", lambda: curva_msf(L, f, geo, pasta))
             continue
-        r["deslocamentos"][n] = bloco(f"deslocamentos {n}", lambda: deslocamentos(L, f, geo))
+        r["deslocamentos"][n] = bloco(f"deslocamentos {n}", lambda: deslocamentos(L, _fim(f), geo))
     finais = [n for n in fases if "_q_" in n] or [n for n in fases if "safety" not in n][-1:]
     for n in finais:
-        r["contato"][n] = bloco(f"interfaces {n}", lambda: contato(L, fases[n], geo, nomes["interfaces"]))
-    r["superficie"] = {n: bloco(f"superfície {n}", lambda: superficie(L, fases[n], geo)) for n in finais}
+        r["contato"][n] = bloco(f"interfaces {n}", lambda: contato(L, _fim(fases[n]), geo, nomes["interfaces"]))
+    r["superficie"] = {n: bloco(f"superfície {n}", lambda: superficie(L, _fim(fases[n]), geo)) for n in finais}
     r["imagens"] = bloco("imagens", lambda: imagens(L, fases, pasta)) or []
     r["log_api"] = reg
     (Path(pasta) / "plaxis_leitura.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
