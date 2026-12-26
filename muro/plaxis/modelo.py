@@ -413,6 +413,8 @@ def rodar(s_i, g_i, c, p, pasta, log=print):
         if ruins:
             r = ruins[0]
             info["erro"] = f"A fase {r['fase']} não terminou no PLAXIS (LogInfo {r['LogInfo']})."
+            if r.get("SumMsf"):
+                info["erro"] += f" O ΣMsf tinha chegado a {r['SumMsf']:.2f}".replace(".", ",") + ". Ele não entra no FS, porque o cálculo parou antes do fim. Abra a fase no PLAXIS e veja a curva e o mecanismo."
             if r["LogInfo"] == "111" or "101" in str(r["LogInfo"]):
                 info["erro"] += " O solo rompeu nessa fase. Confira o talude, a coesão mínima (cRef) e a sobrecarga."
     except ErroPlaxis as e:

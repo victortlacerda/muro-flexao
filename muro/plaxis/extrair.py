@@ -118,7 +118,8 @@ def curva_msf(L, fase, geo, pasta):
     n = max(len(passos) - 6, 0)                              # os outros vêm espalhados: se o tempo acabar, a curva fica inteira
     for i in [*range(len(passos) - 1, n - 1, -1), *range(0, n, 3), *range(1, n, 3), *range(2, n, 3)]:
         st = passos[i]
-        if falhas > 4 or time.time() - t0 > 90:
+        dt = time.time() - t0                                # com o computador lento, insiste até ter pontos que mostrem a curva
+        if falhas > 4 or dt > 90 and len(c) >= 14 or dt > 600:
             L.log.append(f"curva ΣMsf interrompida com {len(c)} de {len(passos)} passos")
             break
         try:
