@@ -292,8 +292,12 @@ def frente(g, c):
 def fundacao(g, c):
     q = abrir(g, "foundation")
     lista(visiveis(q, "TEnvDropDown")[0], 1)                # input parameters of contact base-soil
-    q = sub(g, "Foundation")
-    lista(visiveis(q, "TEnvDropDown")[1], 0)                # Input angle of friction base-soil
+    for _ in range(2):                                      # com o computador lento, a primeira escolha pode se perder
+        t0 = time.time()
+        while len(visiveis(sub(g, "Foundation"), "TEnvDropDown")) < 2 and time.time() - t0 < 15:
+            time.sleep(0.5)
+        lista(visiveis(sub(g, "Foundation"), "TEnvDropDown")[1], 0)      # Input angle of friction base-soil
+        time.sleep(1)
     psi, a = visiveis(sub(g, "Foundation"), "TEnvTextInputControl")[:2]
     digitar(psi, c["delta_base"])
     digitar(a, c["a_base"])
@@ -466,6 +470,9 @@ def ler(txt):
     for k in ("fck", "fyk"):
         m = re.search(rf"\t{k}\t=\t([\d.,]+)", txt)
         x[k] = _n(m.group(1)) if m else None
+    m = re.search(r"Angle of friction base-soil\s+\S+\s*=\s*([\d.,]+)", txt)
+    a = re.search(r"Cohesion base-soil\s+\S+\s*=\s*([\d.,]+)", txt)
+    x["delta_base"], x["a_base"] = _n(m.group(1)) if m else None, _n(a.group(1)) if a else None
     if d > 0:
         db = txt[d:]
         for k, tit in (("parede", "Wall stem check - back reinf."), ("ponta", "Wall jump check"), ("talao", "Wall heel check")):
@@ -497,6 +504,9 @@ def conferir_entrada(c, x):
     for k in ("fck", "fyk"):
         if abs(x[k] - c[k]) > 0.01:
             raise ErroGeo5(f"O Cantilever Wall ficou com {k} = {x[k]} MPa, e não {c[k]}")
+    for k, rot in (("delta_base", "o atrito base-solo"), ("a_base", "a aderência base-solo")):
+        if x[k] is None or abs(x[k] - c[k]) > 0.0051:
+            raise ErroGeo5(f"O Cantilever Wall ficou com outro valor para {rot}: {x[k]}, e não {c[k]}. Rode a conferência de novo")
     if sorted(set(x["solos"])) != sorted(m["nome"] for m in c["camadas"]):
         raise ErroGeo5(f"O Cantilever Wall recebeu outros solos: {x['solos']}")
     for i, alvo in ((0, c["geo"]["B"]), (1, c["geo"]["zd"])):
@@ -508,7 +518,7 @@ def conferir_entrada(c, x):
 def comparar(r, x, R):
     """Grandezas lado a lado. A sobrecarga do GEO5 é a de todo o terreno, então vale a última situação do manual."""
     m = r["combinacoes"][-1]
-    p = m["plano"]                                                  # o mesmo método do GEO5: plano que sobe do talão
+    p = m.get("plano_dente") or m["plano"]                         # o mesmo método do GEO5: plano que sobe do talão
     pares = [("Empuxo horizontal, sem o solo da frente (kN/m)", p["Hs"], x["H"]), ("Força normal na base (kN/m)", p["N"], x["N"]),
              ("Momento resistente (kN·m/m)", p["M_res"], x["Mres"]), ("Momento de tombamento (kN·m/m)", p["M_tomb"], x["Movr"]),
              ("FS ao tombamento", p["FS"]["tombamento"], x["FS_tomb"]), ("FS ao deslizamento", p["FS"]["deslizamento"], x["FS_desl"]),

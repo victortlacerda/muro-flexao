@@ -191,6 +191,10 @@ def html(c, r, geo5=None, px=None, estudo=None):
         if r["quebrado"]:
             d.p("Com terreno quebrado, a tensão na base, a excentricidade e o concreto do cálculo manual usam o maior empuxo entre o plano vertical e o inclinado, "
                 "e podem sair mais desfavoráveis que os do GEO5.")
+        if r["combinacoes"][-1].get("plano_dente"):
+            p5 = r["combinacoes"][-1]["plano_dente"]["FS"]["deslizamento"]
+            d.p(f"Com o dente no fim do talão, o GEO5 verifica o deslizamento só no plano inclinado que vai da ponta ao fundo do dente. A tabela compara esse mesmo plano, em que o cálculo manual dá {br(p5)}. "
+                f"O cálculo manual também verifica o plano horizontal da base e adota o menor FS, que neste caso é {br(r['FS']['deslizamento'])}.")
         if c["forma"] in (5, 6):
             d.p("No muro com console, o GEO5 aplica o empuxo deslocado do comprimento v3 para a frente do plano da cunha. Por isso o momento resistente dele sai menor.")
         d.tab("Cálculo manual e GEO5", ("Grandeza", "Manual", "GEO5", "Diferença"),

@@ -20,6 +20,10 @@ O botão "Verificar estabilidade global" monta o modelo do Slide 6.0 com a seç�
 pronto para calcular. O muro entra como Infinite Strength. O módulo fica na pasta `slide_global`, separado do app; o adaptador é
 `muro/para_slide.py`. Teste sem abrir o Slide: `python testes/teste_slide_global.py`.
 
+Testado no Slide 6.0 real em 26/12/2026: o botão abriu o modelo na janela, e 12 modelos com busca circular foram calculados. No círculo crítico, o Bishop do
+Slide ficou de 0,0 a 0,8 % acima do refeito à parte com os dados do arquivo, menos com água livre na frente (19 %), porque o Slide conta o peso e o empuxo
+dessa água. No exemplo, a busca não circular deu FS menor que a circular (Spencer 2,18 contra 2,43): rode as duas.
+
 ## Otimizador (opcional)
 
 Aba separada, em `muro/otimizador.py` e `interface/otimizador.js`; o resto do app funciona igual sem ela. O usuário dá a faixa de cada medida
@@ -49,7 +53,7 @@ Diferenças de método, também explicadas na memória:
 - **Água atrás do muro:** o GEO5 usa o peso submerso da terra sobre o talão, desconta a subpressão e não soma o peso da água sobre o talão. Os FS dele saem menores, e o momento no talão, maior.
 - **Muro com console:** o GEO5 aplica o empuxo deslocado de v3 para a frente.
 - **Terreno quebrado:** o GEO5 usa só o plano inclinado; o cálculo manual fica com o maior empuxo.
-- **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente.
+- **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente. Com o dente no fim do talão (x3 = 0), o GEO5 usa só o plano inclinado até o fundo do dente e dá FS bem maior; a tabela da memória compara esse mesmo plano.
 - **Terreno com trecho de 0 m:** o GEO5 não aceita nas formas prontas; o app usa a tabela de pontos (forma 11).
 - **Repouso com terreno quebrado:** tensão ativa da cunha vezes K0/Ka, os dois com a inclinação β.
 - **Terreno que desce atrás do muro:** a terra mais alta sobre o talão entra no empuxo, e a parcela vertical para cima é descontada do peso.

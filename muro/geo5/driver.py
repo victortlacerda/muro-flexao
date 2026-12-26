@@ -196,7 +196,15 @@ class Geo5:
                 except Exception:  # noqa: BLE001
                     self.log(f"  (GEO5 ocupado antes da tecla {s}: {self._modais()})")
                     livre()
-            self.main.type_keys(s, set_foreground=True)
+            t0 = time.time()
+            while True:
+                try:
+                    self.main.type_keys(s, set_foreground=True)
+                    break
+                except RuntimeError as e:          # "is not responding": o pywinauto confere antes de digitar, nada foi enviado
+                    if "not responding" not in str(e) or time.time() - t0 > 90:
+                        raise
+                    time.sleep(2)
             time.sleep(pausa)
 
     def _visivel(self, classe):
@@ -278,7 +286,7 @@ class Geo5:
                 break
             time.sleep(0.5)
 
-    def _menu(self, seq, abriu, tentativas=3, espera=6):
+    def _menu(self, seq, abriu, tentativas=3, espera=15):
         """Manda a sequência de teclas do menu e espera abriu() ficar verdadeiro. Se o Windows não deu o foco ao
         GEO5 (o usuário estava digitando em outra janela), a tecla se perde: fecha o que abriu (Esc) e tenta de novo."""
         from pywinauto.keyboard import send_keys

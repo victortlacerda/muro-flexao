@@ -288,10 +288,11 @@ def _verificar(c, md, V, emp, com_q):
             "u_talao": ut, "u_ponta": up}
 
 
-def _plano_inclinado(c, md, V, emp, cb):
+def _plano_inclinado(c, md, V, emp, cb, ate_o_dente=False):
     """Segundo método, o do GEO5: a terra que trabalha com o muro vai só até o plano que sobe do talão para o lado da parede.
-    Sobrecarga em todo o terreno. cb: a mesma situação no plano vertical, de onde vêm a água, a subpressão e a base."""
-    pl = resolver(c, md)
+    Sobrecarga em todo o terreno. cb: a mesma situação no plano vertical, de onde vêm a água, a subpressão e a base.
+    ate_o_dente: base inclinada da ponta ao fundo do dente, em vez do plano horizontal (só com dente)."""
+    pl = resolver(c, dict(md, tras=[*md["tras"][:-1], (md["B"], md["zd"])]) if ate_o_dente else md)      # o empuxo vai até o fundo do dente
     B, zt = md["B"], md["zt"]
     fv = [(v["F"], v["x"]) for v in V if v["id"] in ("muro", "ponta", "agua")]
     peso = 0.0
@@ -309,7 +310,7 @@ def _plano_inclinado(c, md, V, emp, cb):
     W, Mr = sum(f for f, _ in fv), sum(f * x for f, x in fv)
     E = sum(t["Fx"] for t in pl["pressoes"])
     Me = sum(t["Fx"] * (zt - t["z"]) for t in pl["pressoes"])
-    ag, dente = emp["agua"], len(md["base"]) > 2
+    ag, dente = emp["agua"], len(md["base"]) > 2 and not ate_o_dente
     if dente:                                                # plano horizontal da base; água até a base
         ag = resultante(md["plano"].trechos_agua(zt), zt)
     al = 0.0 if dente else math.radians(cb["alfa"])
@@ -391,6 +392,9 @@ def calcular(c, concreto=True, n=2000):
     comb = [_verificar(c, md, V, emp, cq) for cq in ((False, True) if c["q"] > 0 else (True,))]
     ult = comb[-1]
     pi = ult["plano"] = _plano_inclinado(c, md, V, emp, ult)
+    if len(md["base"]) > 2 and max(z for x, z in md["pts"] if x > B - 1e-9) > zt + EPS:
+        # dente no fim do talão: o GEO5 usa a base inclinada até o fundo dele. Só para a comparação; o FS adotado é o menor, no plano horizontal
+        ult["plano_dente"] = _plano_inclinado(c, md, V, emp, ult, ate_o_dente=True)
     ult["FS_vertical"] = dict(ult["FS"])
     for k, v in pi["FS"].items():
         ult["FS"][k] = min(ult["FS"][k], v)
