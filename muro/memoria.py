@@ -45,7 +45,7 @@ def _sit(ok):
     return "atende" if ok else "NÃO ATENDE"
 
 
-def html(c, r, geo5=None, px=None):
+def html(c, r, geo5=None, px=None, estudo=None):
     """px: {"p": entrada do PLAXIS, "x": resultado ou None}. Com px, a memória é a do programa do PLAXIS."""
     from .plaxis import entrada as EP
     CAMPOS, FRENTE = (EP.CAMPOS_PX, EP.FRENTE_PX) if px else (globals()["CAMPOS"], globals()["FRENTE"])
@@ -210,4 +210,7 @@ def html(c, r, geo5=None, px=None):
               "ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 11682: estabilidade de encostas. Rio de Janeiro, 2009.",
               "VESIĆ, A. S. Analysis of ultimate loads of shallow foundations. Journal of the Soil Mechanics and Foundations Division, ASCE, 1973."):
         d.p(s)
+    if estudo:
+        from . import otimizador
+        otimizador.memoria(d, c, estudo)
     return f'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Memória – {escape(c["nome"])}</title><style>{CSS}</style><body>{"".join(d.o)}</body></html>'

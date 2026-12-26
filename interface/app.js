@@ -45,6 +45,7 @@ function ler() {
   d.camadas = [...document.querySelectorAll("#cam tr")].map(tr => Object.fromEntries([...tr.querySelectorAll("[data-c]")].map(i => [i.dataset.c, i.value.trim()])));
   return d;
 }
+const completo = () => ({...ler(), incluir_estudo: typeof Otim !== "undefined" && Otim.incluir()});   // o estudo do otimizador só entra se for pedido
 async function api(u, d) {
   const r = await fetch(u, {method: "POST", body: JSON.stringify(d)}), j = await r.json();
   if (!r.ok) throw Error(j.erro);
@@ -92,7 +93,7 @@ document.addEventListener("click", async e => {
   const f = e.target.closest("[data-g]"); if (f) escolher(f.dataset.g, f.dataset.n);
   if (e.target.id === "mais") { $("#cam").insertAdjacentHTML("beforeend", linha({})); agendar(); }
   if (e.target.matches("[data-x]")) { e.target.closest("tr").remove(); solosFrente(); agendar(); }
-  if (e.target.id === "geo") { try { await api("/api/rodar", ler()); acompanhar(); } catch (x) { $("#g5").innerHTML = `<p class="nok">${esc(x.message)}</p>`; } }
-  if (e.target.id === "mem") { const w = open("", "_blank"); try { w.location = (await api("/api/memoria", ler())).url; } catch (x) { w.close(); $("#erro").textContent = x.message; } }
+  if (e.target.id === "geo") { try { await api("/api/rodar", completo()); acompanhar(); } catch (x) { $("#g5").innerHTML = `<p class="nok">${esc(x.message)}</p>`; } }
+  if (e.target.id === "mem") { const w = open("", "_blank"); try { w.location = (await api("/api/memoria", completo())).url; } catch (x) { w.close(); $("#erro").textContent = x.message; } }
 });
 fetch("/api/campos").then(r => r.json()).then(d => { D = d; if (D.plaxis) COLS = COLS_PX; Object.assign(guardado.muro, d.exemplo.muro); Object.assign(guardado.terreno, d.exemplo.terreno); montar(); Vista3D.ligar($("#v3d")); calcular(); acompanhar(); });

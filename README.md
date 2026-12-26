@@ -14,6 +14,18 @@ Uso:
 - `python testes/teste_calculo.py`: testes do cálculo, com as 176 combinações de muro e terreno.
 - `PROGRAMA_PLAXIS.bat`: o mesmo muro no PLAXIS 2D (ver `PLAXIS.md`).
 
+## Otimizador (opcional)
+
+Aba separada, em `muro/otimizador.py` e `interface/otimizador.js`; o resto do app funciona igual sem ela. O usuário dá a faixa de cada medida
+do muro, da sapata e do dente, e o app calcula todas as combinações com o cálculo manual.
+
+- **Folga:** valor obtido / valor exigido − 1. A folga do muro é a menor entre tombamento, deslizamento, capacidade de carga, x/d e cortante.
+- **Econômica:** menor volume de concreto, ou menor custo se os três preços forem dados. **Conservadora:** maior folga. **Menor base:** sapata mais curta.
+- **Equilibrada:** na curva consumo × folga, o ponto mais afastado da reta entre a econômica e a conservadora.
+- Exigências opcionais: folga mínima, largura máxima da base e resultante no núcleo central.
+- O estudo entra na memória como apêndice, só se for pedido.
+- Teste: `python testes/teste_otimizador.py`.
+
 ## Hipóteses do cálculo manual
 
 - A terra entre o tardoz e o plano vertical do fim do talão trabalha com o muro.

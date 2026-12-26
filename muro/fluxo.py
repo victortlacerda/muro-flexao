@@ -13,7 +13,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 RESULTADOS = RAIZ / "resultados"
 
 
-def executar(entrada, geo5=False, log=print, programa="geo5", plaxis=False):
+def executar(entrada, geo5=False, log=print, programa="geo5", plaxis=False, estudo=None):
     """Cálculo manual, conferência no GEO5 ou modelo no PLAXIS (se pedidos) e memória. Grava em resultados/<data>_<nome>/."""
     c = normalizar(entrada)
     r = calcular(c)
@@ -34,5 +34,5 @@ def executar(entrada, geo5=False, log=print, programa="geo5", plaxis=False):
         from .plaxis import motor
         px["x"] = motor.rodar(c, px["p"], r, pasta, log)
     log("Montando a memória de cálculo")
-    (pasta / "memoria.html").write_text(memoria.html(c, r, g, px), encoding="utf-8")
+    (pasta / "memoria.html").write_text(memoria.html(c, r, g, px, estudo), encoding="utf-8")
     return {"caso": c, "resultado": r, "geo5": g, "plaxis": px and px["x"], "pasta": str(pasta)}

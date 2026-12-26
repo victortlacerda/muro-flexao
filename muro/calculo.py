@@ -327,7 +327,8 @@ def _plano_inclinado(c, md, V, emp, cb):
             "linhas": [{k: t[k] for k in ("z0", "z1", "p0", "p1", "Fx", "Fz")} for t in pl["pressoes"]]}
 
 
-def calcular(c):
+def calcular(c, concreto=True, n=2000):
+    """concreto=False devolve só a estabilidade; n: fatias da integração na ponta e no talão."""
     md = modelo(c)
     B, zt, zd, gw = md["B"], md["zt"], md["zd"], c["gamma_w"]
     A, xg, _ = area(md["pts"])
@@ -400,6 +401,8 @@ def calcular(c):
          "ok": {k: all(x["ok"][k] for x in comb) for k in pior},
          "coef": [{k: cm[k] for k in ("nome", "phi", "c", "Ka", "K0", "Kp")} for cm in md["plano"].cams],
          "diagramas": {"ativo": tr, "agua": md["plano"].trechos_agua(zd)}}
-    r["concreto"] = dimensionar(c, md, comb, ea["F"] * sb)
+    if not concreto:
+        return r
+    r["concreto"] = dimensionar(c, md, comb, ea["F"] * sb, n)
     r["ok_geral"] = all(r["ok"].values()) and all(s["ok"] for s in r["concreto"].values())
     return r

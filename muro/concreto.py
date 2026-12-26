@@ -71,7 +71,7 @@ def secao(c, h, Mk, Vk):
             "ok": ductil and Vd <= Vrd1}
 
 
-def dimensionar(c, md, comb, Eav):
+def dimensionar(c, md, comb, Eav, n=2000):
     gc, gw, g = c["gamma_conc"], c["gamma_w"], c["muro"]
     h, hs = md["pe"][1] - md["pe"][0], md["hs"]
     out = {"parede": dict(secao(c, h, *_esforcos_parede(c, md, hs)), z=hs, face_tracionada="do lado da terra", nome="Parede, no pé")}
@@ -93,10 +93,10 @@ def dimensionar(c, md, comb, Eav):
         esf = []
         for cb in comb:
             if lado == "ponta":
-                esf.append(_esforcos_aba(md, cb, lado, lambda x: q_ponta))
+                esf.append(_esforcos_aba(md, cb, lado, lambda x: q_ponta, n))
             else:
                 qs = c["q"] if cb["com_q"] else 0.0
-                M, V = _esforcos_aba(md, cb, lado, lambda x: md["plano"].peso(md["cota"](x), zb) + qs + gc * esp)
+                M, V = _esforcos_aba(md, cb, lado, lambda x: md["plano"].peso(md["cota"](x), zb) + qs + gc * esp, n)
                 esf.append((M - Eav * v2, V - Eav))
         M, V = max((m for m, _ in esf), key=abs), max((v for _, v in esf), key=abs)
         out[lado] = dict(secao(c, alt_s, M, V), face_tracionada="inferior" if M > 0 else "superior", nome="Ponta" if lado == "ponta" else "Talão")

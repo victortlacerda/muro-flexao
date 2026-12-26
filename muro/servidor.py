@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,7 +14,8 @@ from .calculo import calcular
 from .caso import CAMADA, CAMPOS, FRENTE, ErroCaso, normalizar
 
 RAIZ = Path(__file__).resolve().parent.parent
-ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/vista3d.js": ("vista3d.js", "text/javascript"), "/cotas.js": ("cotas.js", "text/javascript")}
+ESTATICOS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/vista3d.js": ("vista3d.js", "text/javascript"), "/cotas.js": ("cotas.js", "text/javascript"),
+             "/otimizador.js": ("otimizador.js", "text/javascript")}
 
 TEXTOS = {
     "geo5": {"PROGRAMA": "GEO5 2024 Cantilever Wall", "RODAR": "Conferência no GEO5 2024", "BOTAO": "Conferir no GEO5 e gerar memória",
@@ -23,6 +25,7 @@ TEXTOS = {
 }
 PROGRAMA = "geo5"
 TAREFA = {"rodando": False, "log": [], "erro": None, "fim": None}      # uma rodada no programa por vez
+OTIM = {"rodando": False, "feitos": 0, "total": 0, "inicio": 0.0, "erro": None, "fim": None, "parar": False}   # busca do otimizador
 _INICIO = threading.Lock()
 
 
@@ -39,14 +42,36 @@ def _normalizar(d):
     return c
 
 
-def _conferir(d):
+def _conferir(d, estudo=None):
     try:
-        x = fluxo.executar(d, geo5=PROGRAMA == "geo5", plaxis=PROGRAMA == "plaxis", programa=PROGRAMA, log=lambda t: TAREFA["log"].append(str(t)))
+        x = fluxo.executar(d, geo5=PROGRAMA == "geo5", plaxis=PROGRAMA == "plaxis", programa=PROGRAMA, estudo=estudo, log=lambda t: TAREFA["log"].append(str(t)))
         TAREFA["fim"] = {"url": "/memoria/" + Path(x["pasta"]).name, "geo5": x["geo5"], "plaxis": _enxuto(x["plaxis"])}
     except Exception as e:  # noqa: BLE001
         TAREFA["erro"] = str(e) or type(e).__name__
     finally:
         TAREFA["rodando"] = False
+
+
+def _otimizar(d):
+    from . import otimizador
+    try:
+        OTIM["fim"] = otimizador.buscar(d, lambda f, t: OTIM.update(feitos=f, total=t), lambda: OTIM["parar"])
+    except otimizador.Parado:
+        OTIM["erro"] = "Busca parada."
+    except Exception as e:  # noqa: BLE001
+        OTIM["erro"] = str(e) or type(e).__name__
+    finally:
+        OTIM["rodando"] = False
+
+
+def _estudo(d):
+    """Resultado do otimizador para a memória, se o usuário pediu e se os outros dados do projeto não mudaram."""
+    if not d.get("incluir_estudo"):
+        return None
+    from . import otimizador
+    if not OTIM["fim"] or OTIM["fim"]["chave"] != otimizador.chave(d):
+        raise ErroCaso("Os dados do projeto mudaram depois da busca do otimizador. Compare as opções de novo ou desmarque a inclusão do estudo na memória")
+    return OTIM["fim"]
 
 
 class Tratador(BaseHTTPRequestHandler):
@@ -93,6 +118,8 @@ class Tratador(BaseHTTPRequestHandler):
                                 "terrenos": {n: dict(nome=v[0], campos=v[1], fig=croqui.figura_terreno(n)) for n, v in formas.TERRENOS.items()}})
         if p == "/api/rodada":
             return self._envia(TAREFA)
+        if p == "/api/otimizador":
+            return self._envia({**OTIM, "segundos": time.time() - OTIM["inicio"]})
         if p.startswith("/memoria/"):
             arq = (fluxo.RESULTADOS / unquote(p[9:]) / "memoria.html").resolve()
             if arq.is_relative_to(fluxo.RESULTADOS.resolve()) and arq.is_file():
@@ -110,15 +137,28 @@ class Tratador(BaseHTTPRequestHandler):
                 r = calcular(c)
                 return self._envia({"resultado": r, "croqui": croqui.secao(c, r), "cena": croqui.cena(c)})
             if p == "/api/rodar":
+                estudo = _estudo(d)
                 _normalizar(d)                               # erro de entrada aparece antes de abrir o programa
                 with _INICIO:
                     if TAREFA["rodando"]:
                         return self._envia({"erro": "Já há uma rodada em andamento"}, cod=409)
                     TAREFA.update(rodando=True, log=[], erro=None, fim=None)
-                threading.Thread(target=_conferir, args=(d,), daemon=True).start()
+                threading.Thread(target=_conferir, args=(d, estudo), daemon=True).start()
                 return self._envia(TAREFA)
+            if p == "/api/otimizar":
+                from . import otimizador
+                otimizador.preparar(d)                       # erro de entrada aparece antes de começar
+                with _INICIO:
+                    if OTIM["rodando"]:
+                        return self._envia({"erro": "Já há uma busca em andamento"}, cod=409)
+                    OTIM.update(rodando=True, feitos=0, total=0, inicio=time.time(), erro=None, fim=None, parar=False)
+                threading.Thread(target=_otimizar, args=(d,), daemon=True).start()
+                return self._envia({"ok": True})
+            if p == "/api/otimizador/parar":
+                OTIM["parar"] = True
+                return self._envia({"ok": True})
             if p == "/api/memoria":
-                return self._envia({"url": "/memoria/" + Path(fluxo.executar(d, programa=PROGRAMA)["pasta"]).name})
+                return self._envia({"url": "/memoria/" + Path(fluxo.executar(d, programa=PROGRAMA, estudo=_estudo(d))["pasta"]).name})
         except (ErroCaso, ValueError, TypeError, AttributeError) as e:
             return self._envia({"erro": str(e)}, cod=400)
         self.send_error(404)
