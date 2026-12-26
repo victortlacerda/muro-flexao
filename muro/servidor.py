@@ -23,6 +23,9 @@ TEXTOS = {
     "plaxis": {"PROGRAMA": "PLAXIS 2D", "RODAR": "Modelo no PLAXIS 2D", "BOTAO": "Calcular no PLAXIS e gerar memória",
                "AVISO": "O app abre o PLAXIS 2D, monta o modelo, calcula todas as fases e lê os resultados. Se já houver um PLAXIS aberto, feche antes."},
 }
+# botão "Verificar estabilidade global": só no programa do GEO5; o módulo fica na pasta slide_global
+SLIDE = {"SLIDE": '<section id="s_slide"><h2>Estabilidade global</h2><p><button id="slide-global">Verificar estabilidade global</button></p><small>Monta o modelo do Slide 6.0 com a seção, os solos, a água e as cargas deste projeto e o abre pronto para calcular.</small></section>',
+         "SLIDE_JS": '<script src="slide_global.js"></script>'}
 PROGRAMA = "geo5"
 TAREFA = {"rodando": False, "log": [], "erro": None, "fim": None}      # uma rodada no programa por vez
 OTIM = {"rodando": False, "feitos": 0, "total": 0, "inicio": 0.0, "erro": None, "fim": None, "parar": False}   # busca do otimizador
@@ -103,9 +106,12 @@ class Tratador(BaseHTTPRequestHandler):
             nome, tipo = ESTATICOS[p]
             b = (RAIZ / "interface" / nome).read_text(encoding="utf-8")
             if nome == "index.html":
-                for k, v in TEXTOS[PROGRAMA].items():
+                for k, v in {**TEXTOS[PROGRAMA], **(SLIDE if PROGRAMA == "geo5" else dict.fromkeys(SLIDE, ""))}.items():
                     b = b.replace("{{" + k + "}}", v)
             return self._envia(b.encode("utf-8"), tipo)
+        if p == "/slide_global.js" and PROGRAMA == "geo5":
+            import slide_global
+            return self._envia(slide_global.tela(), "text/javascript")
         if p == "/api/campos":
             px, campos, frente, campos_t = None, CAMPOS, FRENTE, formas.CAMPOS_T
             if PROGRAMA == "plaxis":
@@ -157,6 +163,10 @@ class Tratador(BaseHTTPRequestHandler):
             if p == "/api/otimizador/parar":
                 OTIM["parar"] = True
                 return self._envia({"ok": True})
+            if p == "/api/slide_global" and PROGRAMA == "geo5":
+                import slide_global
+                from . import para_slide
+                return self._envia(slide_global.atender(d, para_slide, fluxo.RESULTADOS))
             if p == "/api/memoria":
                 return self._envia({"url": "/memoria/" + Path(fluxo.executar(d, programa=PROGRAMA, estudo=_estudo(d))["pasta"]).name})
         except (ErroCaso, ValueError, TypeError, AttributeError) as e:

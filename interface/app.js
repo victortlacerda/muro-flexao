@@ -90,10 +90,12 @@ async function acompanhar() {
 const agendar = () => { clearTimeout(relogio); relogio = setTimeout(calcular, 300); };
 document.addEventListener("input", e => { if (e.target.id === "solo") { Vista3D.estado.solo = e.target.checked; return Vista3D.desenhar(Vista3D.estado.cena); } if (e.target.dataset?.c === "nome") solosFrente(); agendar(); });
 document.addEventListener("click", async e => {
-  const f = e.target.closest("[data-g]"); if (f) escolher(f.dataset.g, f.dataset.n);
+  const f = e.target.closest("[data-g][data-n]"); if (f) escolher(f.dataset.g, f.dataset.n);
   if (e.target.id === "mais") { $("#cam").insertAdjacentHTML("beforeend", linha({})); agendar(); }
-  if (e.target.matches("[data-x]")) { e.target.closest("tr").remove(); solosFrente(); agendar(); }
+  if (e.target.matches("#cam [data-x]")) { e.target.closest("tr").remove(); solosFrente(); agendar(); }
   if (e.target.id === "geo") { try { await api("/api/rodar", completo()); acompanhar(); } catch (x) { $("#g5").innerHTML = `<p class="nok">${esc(x.message)}</p>`; } }
   if (e.target.id === "mem") { const w = open("", "_blank"); try { w.location = (await api("/api/memoria", completo())).url; } catch (x) { w.close(); $("#erro").textContent = x.message; } }
 });
-fetch("/api/campos").then(r => r.json()).then(d => { D = d; if (D.plaxis) COLS = COLS_PX; Object.assign(guardado.muro, d.exemplo.muro); Object.assign(guardado.terreno, d.exemplo.terreno); montar(); Vista3D.ligar($("#v3d")); calcular(); acompanhar(); });
+fetch("/api/campos").then(r => r.json()).then(d => { D = d; if (D.plaxis) COLS = COLS_PX; Object.assign(guardado.muro, d.exemplo.muro); Object.assign(guardado.terreno, d.exemplo.terreno); montar(); Vista3D.ligar($("#v3d")); calcular(); acompanhar();
+  if (typeof SlideGlobal !== "undefined") SlideGlobal.iniciar({botao: $("#slide-global"), caso: () => ({...ler(), slide: D.exemplo.slide}),
+    gravar: (c, mudou) => { if (mudou) { Object.assign(D.exemplo, c); montar(); calcular(); } else D.exemplo.slide = c.slide; }}); });

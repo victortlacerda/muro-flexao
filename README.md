@@ -14,6 +14,12 @@ Uso:
 - `python testes/teste_calculo.py`: testes do cálculo, com as 176 combinações de muro e terreno.
 - `PROGRAMA_PLAXIS.bat`: o mesmo muro no PLAXIS 2D (ver `PLAXIS.md`).
 
+## Estabilidade global no Slide
+
+O botão "Verificar estabilidade global" monta o modelo do Slide 6.0 com a seção, os solos, o nível d'água e as cargas do projeto e o abre
+pronto para calcular. O muro entra como Infinite Strength. O módulo fica na pasta `slide_global`, separado do app; o adaptador é
+`muro/para_slide.py`. Teste sem abrir o Slide: `python testes/teste_slide_global.py`.
+
 ## Otimizador (opcional)
 
 Aba separada, em `muro/otimizador.py` e `interface/otimizador.js`; o resto do app funciona igual sem ela. O usuário dá a faixa de cada medida
