@@ -51,6 +51,7 @@ Os casos estão em `testes_geo5/lote.py`. `testes_geo5/recomparar.py <pasta>` re
 
 Diferenças de método, também explicadas na memória:
 - **Água atrás do muro:** o GEO5 usa o peso submerso da terra sobre o talão, desconta a subpressão e não soma o peso da água sobre o talão. Os FS dele saem menores, e o momento no talão, maior.
+- **Ponta e talão:** os momentos saem dos dois planos de empuxo, e cada seção fica com o maior. Com a resultante do lado do talão, a ponta usa a tensão média da base, como no GEO5.
 - **Muro com console:** o GEO5 aplica o empuxo deslocado de v3 para a frente.
 - **Terreno quebrado:** o GEO5 usa só o plano inclinado; o cálculo manual fica com o maior empuxo.
 - **Muro com dente:** o FS ao deslizamento é o menor entre o plano horizontal da base e o plano até o fundo do dente. Com o dente no fim do talão (x3 = 0), o GEO5 usa só o plano inclinado até o fundo do dente e dá FS bem maior; a tabela da memória compara esse mesmo plano.

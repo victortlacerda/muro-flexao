@@ -159,7 +159,8 @@ def html(c, r, geo5=None, px=None, estudo=None):
     d.p(f"Os esforços são calculados na face de cada engaste. A parede recebe o empuxo {'em repouso' if c['empuxo_parede'] == 'repouso' else 'ativo'} e a água. "
         "A ponta e o talão recebem a tensão de contato menos o peso próprio e a carga de cima.")
     d.p("O nó tem de ficar em equilíbrio: o momento da parede é a soma dos momentos da ponta e do talão. Se a parede tem mais, os dois são aumentados "
-        "em proporção até a soma fechar; se tem menos, a parede recebe a soma.")
+        "em proporção até a soma fechar; se tem menos, a parede recebe a soma. A conta é feita com o empuxo no plano vertical e no plano inclinado do talão, "
+        "e cada seção fica com o maior momento. Se a resultante cai do lado do talão, a ponta é calculada com a tensão média da base, sem o alívio.")
     d.eq("Md = γf·Mk", "As = Md / [fyd·(d − 0,4x)], com x/d ≤ 0,45", "As mín: momento 0,8·W0·fctk,sup e taxa mínima de 0,15%", "VRd1 = 0,25·fctd·k·(1,2 + 40ρ)·b·d, com k = 1,6 − d ≥ 1")
     S = r["concreto"]
     d.tab("Flexão", ("Seção", "Md (kN·m/m)", "d (m)", "x/d", "As calc. (cm²/m)", "As mín. (cm²/m)", "As adotada (cm²/m)", "Face tracionada", "Situação"),
@@ -181,7 +182,7 @@ def html(c, r, geo5=None, px=None, estudo=None):
         d.p(f"Os mesmos dados foram levados ao GEO5, com a configuração Brasil. A capacidade de carga usada lá foi R = {br(geo5['R'], 1)} kPa, a do cálculo manual. "
             "A comparação é com a situação de sobrecarga em todo o terreno. O GEO5 desconta do empuxo a resistência do solo da frente; o cálculo manual "
             "a soma ao lado resistente. Empuxo, força normal, momentos e os dois FS da tabela são os do plano inclinado, o mesmo método do GEO5; "
-            "excentricidade, tensão na base e concreto são os do plano vertical. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
+            "excentricidade e tensão na base são as do plano vertical, e o concreto usa o maior momento entre os dois planos. Os momentos da tabela são característicos, porque o GEO5 não os majora com a configuração Brasil.")
         if c["zw"] < c["geo"]["zd"]:
             d.p("Com água atrás do muro, o GEO5 usa o peso submerso da terra sobre o talão e ainda desconta a subpressão, sem somar o peso da água "
                 "que fica sobre o talão. O cálculo manual usa o peso saturado e desconta toda a subpressão. Por isso a força normal e os FS do GEO5 saem menores, e o momento no talão, maior.")

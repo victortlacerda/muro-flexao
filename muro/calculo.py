@@ -295,7 +295,7 @@ def _plano_inclinado(c, md, V, emp, cb, ate_o_dente=False):
     pl = resolver(c, dict(md, tras=[*md["tras"][:-1], (md["B"], md["zd"])]) if ate_o_dente else md)      # o empuxo vai até o fundo do dente
     B, zt = md["B"], md["zt"]
     fv = [(v["F"], v["x"]) for v in V if v["id"] in ("muro", "ponta", "agua")]
-    peso = 0.0
+    peso, n0 = 0.0, len(fv)
     for pol in pl["cunhas"]:
         for cm in md["plano"].cams:
             for za, zb, g in ((cm["z0"], min(cm["z1"], c["zw"]), cm["gamma"]), (max(cm["z0"], c["zw"]), cm["z1"], cm["gamma_sat"])):
@@ -307,6 +307,7 @@ def _plano_inclinado(c, md, V, emp, cb, ate_o_dente=False):
     fv += [(t["Fz"], t["x"]) for t in pl["pressoes"]] + pl["agua"]
     if c["q"] > 0 and pl["largura"] > 0:
         fv.append((c["q"] * pl["largura"], md["xs"] + pl["largura"] / 2))
+    sobre_talao = fv[n0:]                                    # terra, empuxo e sobrecarga que descem sobre o talão
     W, Mr = sum(f for f, _ in fv), sum(f * x for f, x in fv)
     E = sum(t["Fx"] for t in pl["pressoes"])
     Me = sum(t["Fx"] * (zt - t["z"]) for t in pl["pressoes"])
@@ -323,7 +324,9 @@ def _plano_inclinado(c, md, V, emp, cb, ate_o_dente=False):
     s = (Mr + emp["agua_frente"]["M"] - Mt) / N if N > 0 else 0.0
     contato = min(max(L - 2 * abs(L / 2 - s), 0.0), L)
     Hr = max(N, 0.0) * math.tan(math.radians(c["delta_base"])) + c["a_base"] * contato + (emp["horizontal"]["frente"] if dente else emp["frente"]["F"] * math.cos(al))
-    return {"peso": peso, "E": E, "Ev": sum(t["Fz"] for t in pl["pressoes"]), "Hs": Hs, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt, "H_res": Hr,
+    return {"V": N, "u_ponta": cb["u_ponta"], "u_talao": cb["u_talao"], "sobre_talao": sobre_talao,
+            "tensoes": _sapata(N, B / 2 - s * math.cos(al), B) if N > 0 else None,
+            "peso": peso, "E": E, "Ev": sum(t["Fz"] for t in pl["pressoes"]), "Hs": Hs, "N": N, "T": T, "M_res": Mres, "M_tomb": Mt, "H_res": Hr,
             "FS": {"tombamento": Mres / Mt if Mt > EPS else math.inf, "deslizamento": Hr / T if T > EPS else math.inf},
             "linhas": [{k: t[k] for k in ("z0", "z1", "p0", "p1", "Fx", "Fz")} for t in pl["pressoes"]]}
 

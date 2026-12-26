@@ -41,6 +41,25 @@ def _esforcos_aba(md, comb, lado, carga, n=2000):
     return M, V
 
 
+def _tensao_na_ponta(comb, B):
+    """Resultante do lado do talão: a ponta fica com a tensão média, sem o alívio. O empuxo pode crescer do ativo, usado na base,
+    para o de repouso, usado na parede, e isso leva a resultante de volta para a ponta. O GEO5 faz o mesmo."""
+    t = comb["tensoes"]
+    if not t or t["s_ponta"] >= t["s_talao"]:
+        return comb
+    s = comb["V"] / B
+    return dict(comb, tensoes={"s_ponta": s, "s_talao": s, "contato": B, "nucleo": True})
+
+
+def _equilibrar(abas, Mpar):
+    """Equilíbrio do nó: o momento da parede é a soma dos da ponta e do talão (o GEO5 faz o mesmo ajuste).
+    abas: {lado: (M, V)}. Devolve {lado: (M ajustado, V, M antes do ajuste)} e a soma das duas."""
+    no = {k for k, (M, _) in abas.items() if (M > 0) == (k == "ponta")}
+    soma = sum(abs(abas[k][0]) for k in no)
+    f = abs(Mpar) / soma if soma > 1e-9 and abs(Mpar) > soma else 1.0
+    return {k: (M * (f if k in no else 1.0), V, M) for k, (M, V) in abas.items()}, soma
+
+
 def secao(c, h, Mk, Vk):
     fck, gc = c["fck"], c["gamma_c"]
     d = h - c["cob"] - c["phi_barra"] / 2000
@@ -87,27 +106,33 @@ def dimensionar(c, md, comb, Eav, n=2000):
     q_ponta = gw * max(za - c["zwf"], 0.0) + gc * (md["h_ponta"] + g["xx"]) / 2
     zb = md["tras"][-2][1]
     esp = md["zd"] - zb if c["forma"] == 16 else g["xx"]
-    for lado, L, alt_s in (("ponta", v1, md["h_ponta"]), ("talao", v2, md["h_talao"] if c["forma"] != 16 else g["xx"] + g["z1"])):
-        if L <= 1e-9:
-            continue
+    maior = lambda q: (max((m for m, _ in q), key=abs), max((v for _, v in q), key=abs))
+    Mpar, grupos = out["parede"]["Mk"], [{}]
+    if v1 > 1e-9:                                            # plano vertical no fim do talão
+        grupos[0]["ponta"] = maior([_esforcos_aba(md, _tensao_na_ponta(cb, md["B"]), "ponta", lambda x: q_ponta, n) for cb in comb])
+    if v2 > 1e-9:
         esf = []
         for cb in comb:
-            if lado == "ponta":
-                esf.append(_esforcos_aba(md, cb, lado, lambda x: q_ponta, n))
-            else:
-                qs = c["q"] if cb["com_q"] else 0.0
-                M, V = _esforcos_aba(md, cb, lado, lambda x: md["plano"].peso(md["cota"](x), zb) + qs + gc * esp, n)
-                esf.append((M - Eav * v2, V - Eav))
-        M, V = max((m for m, _ in esf), key=abs), max((v for _, v in esf), key=abs)
-        out[lado] = dict(secao(c, alt_s, M, V), face_tracionada="inferior" if M > 0 else "superior", nome="Ponta" if lado == "ponta" else "Talão")
-    # equilíbrio do nó: o momento da parede é a soma dos da ponta e do talão (o GEO5 faz o mesmo ajuste)
-    pa, no = out["parede"], {k: s for k, s in out.items() if k in ("ponta", "talao") and (s["Mk"] > 0) == (k == "ponta")}
-    soma = sum(abs(s["Mk"]) for s in no.values())
-    if soma > 1e-9 and abs(pa["Mk"]) > soma:
-        for s in no.values():
-            M0 = s["Mk"]
-            s.update(secao(c, s["h"], M0 * abs(pa["Mk"]) / soma, s["Vk"]), Mk0=M0)
-    elif soma > abs(pa["Mk"]):
-        M0 = pa["Mk"]
-        pa.update(secao(c, pa["h"], math.copysign(soma, M0), pa["Vk"]), Mk0=M0)
+            qs = c["q"] if cb["com_q"] else 0.0
+            M, V = _esforcos_aba(md, cb, "talao", lambda x: md["plano"].peso(md["cota"](x), zb) + qs + gc * esp, n)
+            esf.append((M - Eav * v2, V - Eav))
+        grupos[0]["talao"] = maior(esf)
+    pi = comb[-1].get("plano_dente") or comb[-1].get("plano")
+    if pi and pi["tensoes"] and v1 > 1e-9 and v2 > 1e-9 and c["forma"] != 16:      # plano que sobe do talão, o do GEO5
+        M, V = _esforcos_aba(md, pi, "talao", lambda x: gc * esp, n)
+        cargas = pi["sobre_talao"]
+        grupos.append({"ponta": _esforcos_aba(md, _tensao_na_ponta(pi, md["B"]), "ponta", lambda x: q_ponta, n),
+                       "talao": (M - sum(F * (x - md["pe"][1]) for F, x in cargas), V - sum(F for F, _ in cargas))})
+    ajust = [_equilibrar(q, Mpar) for q in grupos]
+    for lado, alt_s, nome in (("ponta", md["h_ponta"], "Ponta"), ("talao", md["h_talao"] if c["forma"] != 16 else g["xx"] + g["z1"], "Talão")):
+        op = [q[lado] for q, _ in ajust if lado in q]
+        if not op:
+            continue
+        M, _, M0 = max(op, key=lambda q: abs(q[0]))          # cada plano fecha o seu equilíbrio; vale o maior de cada seção
+        out[lado] = dict(secao(c, alt_s, M, max((q[1] for q in op), key=abs)), face_tracionada="inferior" if M > 0 else "superior", nome=nome)
+        if abs(M - M0) > 1e-9:
+            out[lado]["Mk0"] = M0
+    soma = max(q for _, q in ajust)
+    if soma > abs(Mpar):
+        out["parede"].update(secao(c, out["parede"]["h"], math.copysign(soma, Mpar), out["parede"]["Vk"]), Mk0=Mpar)
     return out
