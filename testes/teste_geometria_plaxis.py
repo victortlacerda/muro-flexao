@@ -28,4 +28,6 @@ for f, (_, cs) in F.MUROS.items():
             for a in G["arestas"]: assert ar.get(frozenset((a["a"], a["b"])), 0) == (2 if a["grupo"] else 1), (f, tt, a)
             for q in G["cargas"]: assert ar.get(frozenset((q["a"], q["b"])), 0) == 1, (f, tt, "carga fora da superfície", q)
             assert abs(sum(q["b"][0] - q["a"][0] for q in G["cargas"]) - (G["contorno"][2] - G["terreno"][0][0])) < 2e-4, (f, tt, "carga incompleta")
+            # o Line load é por metro da linha: a força total tem de ser q × largura horizontal
+            larg = sum(q["b"][0] - q["a"][0] for q in G["cargas"]); assert abs(-sum(q["qy"] * math.dist(q["a"], q["b"]) for q in G["cargas"]) - c["q"] * larg) < 1e-3 * c["q"] * larg, (f, tt, "força da sobrecarga")
 print(n, "modelos: geometria sem lascas")

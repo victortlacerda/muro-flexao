@@ -80,7 +80,7 @@ def secoes(d, c, r, px):
               f"Material sets: crie os solos da tabela, com Drainage type = Drained, e o concreto, Linear elastic, Non-porous, com gammaUnsat = {br(c['gamma_conc'], 1)} e ERef = {br(p['Ec'], 0)} kPa.",
               "Structures: desenhe o muro e as camadas de solo com Create soil polygon e atribua os materiais. O aterro é dividido em camadas.",
               "Structures: crie as interfaces nos lados do muro que tocam o solo. Na da base, Material mode = Custom, com o material da base.",
-              *(["Structures: crie os Line loads sobre o terreno, com qy da entrada."] if geo["cargas"] else []),
+              *(["Structures: crie os Line loads sobre o terreno, com qy = −q nos trechos horizontais e qy = −q·cos β nos inclinados."] if geo["cargas"] else []),
               *(["Flow conditions: crie os níveis d'água da obra e o final (Create water level). Quando a água de trás fica mais alta que a da frente, os clusters sob a base recebem o nível inclinado em Water conditions = Custom level."] if geo["agua"]["final"] else []),
               f"Mesh: Coarseness factor = {br(p['refino'])} no muro e Element distribution = {p['malha']}.",
               "Staged construction: crie as fases da tabela, ative em cada uma só o que está na coluna O que muda, e marque Reset displacements to zero na primeira camada de aterro e nas de Safety.",
