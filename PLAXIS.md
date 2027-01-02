@@ -29,5 +29,7 @@ O app abre o seu próprio PLAXIS, com senha sorteada. Se já houver um aberto, e
 - O ΣMsf pode vir de uma ruptura pequena na borda da sobrecarga, longe do muro. O app percebe porque o topo do muro para de andar, e avisa na memória.
 - Opções do otimizador, 26/12/2026: a equilibrada terminou (ΣMsf 1,74 com a sobrecarga em todo o terreno e 1,58 só atrás do talão). Na conservadora, com dente, a Safety com a sobrecarga
   em todo o terreno parou com LogInfo 110 em ΣMsf 2,49, também com Max iterations = 100. Só atrás do talão deu 1,45, de ruptura local na borda da sobrecarga.
+- LogInfo 110 na Safety: os passos acabaram e o último não atingiu a precisão. O app recalcula com 1,5 vez o Max steps, até três vezes, e registra na memória. Falta rodar a conservadora com isso.
+- Se no fim da curva o ΣMsf cai para um patamar em que o topo do muro não anda, a ruptura mudou de lugar: a tabela usa o menor e a memória mostra o valor de antes.
 - Conferido em 24/12/2026: exemplo de 4 m (ΣMsf 1,69 e 1,54) e muro com dente, talude e água (1,64 e 1,66). O equilíbrio do muro pelas tensões das interfaces fecha com erro de 3 a 5% do peso.
 - Pedido pela fase, o Output pode devolver outro passo que esteja carregado: as leituras usam o último passo. A escala automática de cores fica presa à de outra fase: o app fixa o máximo lido no passo. Conferido no PLAXIS real em 25/12/2026: números iguais e figuras certas.

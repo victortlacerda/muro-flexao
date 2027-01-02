@@ -5,6 +5,9 @@ import math
 G = None
 
 
+PASSOS_MIN = 0        # abaixo disso a Safety falsa termina com o LogInfo 110 (precisão do último passo)
+
+
 class Obj:
     def __init__(self, nome, **k):
         self.__dict__.update(Name=nome, **k)
@@ -60,9 +63,11 @@ class Entrada:
     def deactivate(self, o, f): self.ativo[f.Name].discard(o.Name)
     def calculate(self):
         for f in self.Phases:
-            f.CalculationResult = "1"
+            f.CalculationResult, f.LogInfo = "1", "0"
             if getattr(f, "DeformCalcType", "") == "Safety":
                 f.Reached.SumMsf = 1.7
+                if f.Deform.MaxSteps < PASSOS_MIN:
+                    f.CalculationResult, f.LogInfo = "4", "110"
     def save(self, c): open(c, "w").write("falso")
     def view(self, f): return 1
 

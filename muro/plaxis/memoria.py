@@ -104,6 +104,11 @@ def secoes(d, c, r, px):
 
 
 def _resultados(d, c, p, x, geo):
+    for f in x["fases"]:
+        if f.get("passos_refeita"):
+            fim = "terminou" if f["resultado"] in ("1", "OK", "True") else "ainda assim não terminou"
+            d.p(f"Com Max steps = {p['max_passos_msf']}, a fase {f['fase']} usou todos os passos e o último não atingiu a precisão (LogInfo 110). "
+                f"Ela foi recalculada com mais passos e {fim} com Max steps = {f['passos_refeita']}.")
     if x["msf"]:
         pat = {True: "sim", False: "NÃO: aumente os Passos na Safety (Max steps)", None: "curva não lida"}
         d.tab("FS por redução de φ e c", ("Fase", "ΣMsf", "FS mínimo", "Curva estabilizou", "O que rompeu"),
@@ -112,6 +117,9 @@ def _resultados(d, c, p, x, geo):
             d.p("Em " + ", ".join(n for n, v in x["local"].items() if v) + " o topo do muro parou de andar enquanto a ruptura continuou. O que rompeu foi um pedaço pequeno de solo, em geral "
                 "a borda da sobrecarga sobre areia sem coesão. O ΣMsf dessa fase é o dessa ruptura local; o do muro é maior. Ele é mantido na verificação, a favor da segurança. "
                 "Para ver a ruptura do muro, aumente um pouco a coesão mínima (cRef) e compare a figura do mecanismo.")
+            for n, v in x["antes"].items():
+                if v:
+                    d.p(f"Em {n}, com o muro ainda andando, o ΣMsf chegou a {br(v)}. O valor da tabela é o do fim do cálculo, menor.")
         ate = 50 * geo["H"]                                  # mm: 5% da altura; depois disso o muro já rompeu e a curva só alonga
         cv = {n: [v for v in q if v[0] <= ate] for n, q in x["leitura"]["curvas"].items() if q and len(q) > 2}
         if cv:

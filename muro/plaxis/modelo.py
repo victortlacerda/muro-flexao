@@ -380,13 +380,28 @@ class MuroPlaxis:
                 ativar(log, g, self.inter[i], f, "interface")
             self.fases.append((nome, f))
 
-    def calcular(self):
+    def calcular(self, avisar=print):
         tentar(self.log, "calcular", lambda: self.g_i.calculate())
+        # LogInfo 110: os passos da Safety acabaram e o último não atingiu a precisão. O Reference Manual 2D (Calculation warnings and errors)
+        # manda aumentar o Max steps. O ΣMsf só vale depois de um cálculo que termina sem esse aviso.
+        passos = {}
+        for nome, f in self.fases:
+            n = self.p["max_passos_msf"]
+            for _ in range(3):
+                if "safety" not in nome or str(valor(getattr(f, "LogInfo", None))) != "110":
+                    break
+                n = passos[nome] = math.ceil(n * 1.5)
+                avisar(f"Recalculando {nome} com Max steps = {n}: o último passo não atingiu a precisão")
+                tentar(self.log, "Max steps", lambda: f.Deform.setproperties("MaxSteps", n))
+                tentar(self.log, "ShouldCalculate", lambda: f.setproperties("ShouldCalculate", True), lambda: setattr(f, "ShouldCalculate", True))
+                tentar(self.log, "calcular", lambda: self.g_i.calculate())
         out = []
         for nome, f in [("Initial phase", self.g_i.InitialPhase)] + self.fases:
             r = {"fase": nome, "resultado": str(valor(getattr(f, "CalculationResult", None))), "LogInfo": None}
             r["LogInfo"] = opcional(self.log, "LogInfo", lambda: str(valor(f.LogInfo)))
             if "safety" in nome:
+                if nome in passos:
+                    r["passos_refeita"] = passos[nome]
                 r["SumMsf"] = opcional(self.log, "SumMsf", lambda: float(valor(f.Reached.SumMsf)))
             out.append(r)
         return out
@@ -405,7 +420,7 @@ def rodar(s_i, g_i, c, p, pasta, log=print):
         tentar(m.log, "salvar", lambda: g_i.save(proj), lambda: s_i.save(proj))
         t0 = time.time()
         log(f"Calculando {len(m.fases)} fases")
-        info["fases"] = m.calcular()
+        info["fases"] = m.calcular(log)
         info["tempo_s"] = round(time.time() - t0, 1)
         tentar(m.log, "salvar", lambda: g_i.save(proj), lambda: s_i.save(proj))
         ruins = [f for f in info["fases"] if f["resultado"] not in ("1", "OK", "True")]
@@ -414,7 +429,7 @@ def rodar(s_i, g_i, c, p, pasta, log=print):
             r = ruins[0]
             info["erro"] = f"A fase {r['fase']} não terminou no PLAXIS (LogInfo {r['LogInfo']})."
             if r.get("SumMsf"):
-                info["erro"] += f" O ΣMsf tinha chegado a {r['SumMsf']:.2f}".replace(".", ",") + ". Ele não entra no FS, porque o cálculo parou antes do fim. Abra a fase no PLAXIS e veja a curva e o mecanismo."
+                info["erro"] += f" O ΣMsf tinha chegado a {r['SumMsf']:.2f}".replace(".", ",") + ". Ele não entra no FS, porque o cálculo parou antes do fim" + (f", mesmo refeito com Max steps = {r['passos_refeita']}" if r.get("passos_refeita") else "") + ". Abra a fase no PLAXIS e veja a curva e o mecanismo."
             if r["LogInfo"] == "111" or "101" in str(r["LogInfo"]):
                 info["erro"] += " O solo rompeu nessa fase. Confira o talude, a coesão mínima (cRef) e a sobrecarga."
     except ErroPlaxis as e:

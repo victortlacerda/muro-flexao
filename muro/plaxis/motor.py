@@ -87,7 +87,19 @@ def _ruptura_local(cv):
     if len(cv) < 8:
         return None
     meio, fim = cv[len(cv) // 2][0], cv[-1][0]
-    return abs(fim - meio) < .05 * max(abs(meio), 1e-9)
+    return abs(fim - meio) < .05 * max(abs(meio), 1e-9) or _mudou(cv) is not None
+
+
+def _mudou(cv):
+    """Maior ΣMsf com o muro ainda andando, se no fim da curva o valor caiu para outro patamar em que o topo quase não anda; senão, None.
+    Patamar final: os últimos passos a até 1% do último valor."""
+    fim, i = cv[-1], len(cv) - 1
+    while i > 0 and abs(cv[i - 1][1] / fim[1] - 1) <= .01:
+        i -= 1
+    antes = max((m for _, m in cv[:i]), default=0)
+    if len(cv) - i >= 3 and antes > 1.01 * fim[1] and abs(fim[0] - cv[i][0]) < .05 * abs(fim[0]):
+        return antes
+    return None
 
 
 def montar(c, p, r, info, lei):
@@ -99,11 +111,12 @@ def montar(c, p, r, info, lei):
     x["msf"], x["FS"] = msf, min(msf.values()) if msf else None
     esperadas = sum("safety" in n for n in fases)
     x["ok_FS"] = None if len(msf) < esperadas else x["FS"] >= p["FS_msf"]
-    x["patamar"], x["local"] = {}, {}
+    x["patamar"], x["local"], x["antes"] = {}, {}, {}
     for n, cv in lei["curvas"].items():
         fim = [m for _, m in (cv or [])[-4:]]
         x["patamar"][n] = (max(fim) - min(fim)) / max(fim) <= .01 if len(fim) >= 3 else None
         x["local"][n] = _ruptura_local(cv) if x["patamar"][n] else None
+        x["antes"][n] = _mudou(cv) if x["local"][n] else None
     finais = [n for n in lei["contato"]]
     us = [lei["deslocamentos"][n]["topo"]["ux"] for n in finais if lei["deslocamentos"].get(n)]
     x["u_topo"] = max(us, key=abs) if us else None
