@@ -221,8 +221,19 @@ def _sapata(N, e, B):
     return {"s_ponta": s if e > 0 else 0.0, "s_talao": 0.0 if e > 0 else s, "contato": a, "nucleo": False}
 
 
-def capacidade(c, md, N, T, Bl):
-    """Capacidade de carga última da sapata corrida (Vesić, com inclinação da carga e largura efetiva B')."""
+def fundo_inclinado(phi, alfa, Nc=None):
+    """Fatores de inclinação do fundo de Vesić (1975), com α (rad) entre o fundo e a horizontal:
+    bq = bγ = (1 − α·tan φ)² e bc = bq − (1 − bq)/(Nc·tan φ); com φ = 0, bc = 1 − 2α/(π + 2)."""
+    a, t = abs(alfa), math.tan(math.radians(phi))
+    if t <= 1e-12:
+        return 1.0, max(1 - 2 * a / (math.pi + 2), 0.0)
+    bq = max(1 - a * t, 0.0) ** 2
+    return bq, max(bq - (1 - bq) / (Nc * t), 0.0)
+
+
+def capacidade(c, md, N, T, Bl, alfa=0.0):
+    """Capacidade de carga última da sapata corrida (Vesić, com inclinação da carga, largura efetiva B' e fundo inclinado
+    de alfa, rad; N e T são as forças normal e paralela ao fundo)."""
     solo = md["plano"].camada(md["zd"] + EPS)
     if Bl <= 0 or N <= 0:
         return {"R": 0.0, "Bl": max(Bl, 0.0), "solo": solo["nome"]}
@@ -242,7 +253,8 @@ def capacidade(c, md, N, T, Bl):
     else:
         Nq, Nc, Ng, iq, ig = 1.0, math.pi + 2, 0.0, 1.0, 1.0
         ic = max(1 - 2 * T / (Bl * coes * Nc), 0.0) if coes > 0 else 0.0
-    return {"R": coes * Nc * ic + q0 * Nq * iq + g * Bl * Ng * ig / 2, "Bl": Bl, "solo": solo["nome"], "phi": solo["phi"], "c": coes,
+    bq, bc = fundo_inclinado(solo["phi"], alfa, Nc)
+    return {"R": coes * Nc * ic * bc + q0 * Nq * iq * bq + g * Bl * Ng * ig * bq / 2, "bq": bq, "bc": bc, "Bl": Bl, "solo": solo["nome"], "phi": solo["phi"], "c": coes,
             "gamma": g, "q0": q0, "Nc": Nc, "Nq": Nq, "Ng": Ng, "ic": ic, "iq": iq, "ig": ig}
 
 
@@ -266,7 +278,7 @@ def _verificar(c, md, V, emp, com_q):
     contato = min(max(L - 2 * abs(e), 0.0), L)
     Rat = max(N, 0.0) * math.tan(math.radians(c["delta_base"]))
     Rad, Ep = c["a_base"] * contato, emp["frente"]["F"] * math.cos(al)
-    cap = capacidade(c, md, N, max(T - Ep, 0.0), contato)
+    cap = capacidade(c, md, N, max(T - Ep, 0.0), contato, al)
     R = c["R_base"] if c["R_base"] is not None else cap["R"]
     sig = N / contato if contato > 0 and N > 0 else math.inf
     Mres = Mr + emp["agua_frente"]["M"] + emp["frente"]["M"]

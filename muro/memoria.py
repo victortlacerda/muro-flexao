@@ -149,12 +149,15 @@ def html(c, r, geo5=None, px=None, estudo=None):
         d.p(f"R = {br(c['R_base'], 1)} kPa foi informado na entrada.")
     else:
         d.p("Sapata corrida pela expressão de Vesić, com inclinação da carga e largura efetiva B' = B − 2|e|.")
-        d.eq("R = c·Nc·ic + q0·Nq·iq + ½·γ·B'·Nγ·iγ")
+        inc_f = any(cb["capacidade"].get("bq", 1.0) < 1 - 1e-9 for cb in r["combinacoes"])
+        d.eq("R = c·Nc·ic·bc + q0·Nq·iq·bq + ½·γ·B'·Nγ·iγ·bγ, com bq = bγ = (1 − α·tan φ)² e bc = bq − (1 − bq)/(Nc·tan φ) (fundo inclinado de α; Vesić, 1975)"
+             if inc_f else "R = c·Nc·ic + q0·Nq·iq + ½·γ·B'·Nγ·iγ")
         for cb in r["combinacoes"]:
             k = cb["capacidade"]
             if "Nc" in k:
                 d.eq(f"{k['solo']}: φ = {br(k['phi'], 1)}°, c = {br(k['c'], 1)} kPa, γ = {br(k['gamma'], 1)} kN/m³, q0 = {br(k['q0'], 1)} kPa, B' = {br(k['Bl'])} m",
-                     f"Nc = {br(k['Nc'])}; Nq = {br(k['Nq'])}; Nγ = {br(k['Ng'])}; ic = {br(k['ic'], 3)}; iq = {br(k['iq'], 3)}; iγ = {br(k['ig'], 3)}", f"R = {br(k['R'], 1)} kPa")
+                     f"Nc = {br(k['Nc'])}; Nq = {br(k['Nq'])}; Nγ = {br(k['Ng'])}; ic = {br(k['ic'], 3)}; iq = {br(k['iq'], 3)}; iγ = {br(k['ig'], 3)}"
+                     + (f"; bq = bγ = {br(k['bq'], 3)}; bc = {br(k['bc'], 3)}" if inc_f else ""), f"R = {br(k['R'], 1)} kPa")
     d.h("7 Dimensionamento do concreto (NBR 6118)")
     d.p(f"Os esforços são calculados na face de cada engaste. A parede recebe o empuxo {'em repouso' if c['empuxo_parede'] == 'repouso' else 'ativo'} e a água. "
         "A ponta e o talão recebem a tensão de contato menos o peso próprio e a carga de cima.")
